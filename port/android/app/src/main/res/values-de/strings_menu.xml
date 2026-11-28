@@ -73,7 +73,9 @@
     <string name="menu_msaa_help">Glättet die Treppenkanten der 3D-Welt. 4× kostet auf schwächeren GPUs mehr.</string>
     <string name="menu_msaa_none">Diese GPU bietet diese Kantenglättung nicht.</string>
     <string name="menu_dof">Tiefenschärfe</string>
-    <string name="menu_dof_help">Stellt scharf, worauf das Fadenkreuz zeigt, und zeichnet die Ferne dahinter weich unscharf; Waffe, HUD und Menüs bleiben scharf. Der Regler daneben stellt die Stärke ein (Standard 50 %). Kostet etwas Leistung.</string>
+    <string name="menu_dof_dynamic">Dynamisch</string>
+    <string name="menu_dof_static">Statisch</string>
+    <string name="menu_dof_help">Tiefenschärfe: Dynamisch stellt scharf, worauf das Fadenkreuz zeigt, und zeichnet die Ferne dahinter weich; Statisch lässt die Nähe scharf und zeichnet die Ferne immer weich. Waffe, HUD und Menüs bleiben scharf. Der Regler daneben stellt die Stärke ein (Standard 50 %). Kostet etwas Leistung.</string>
     <string name="menu_fxaa">FXAA</string>
     <string name="menu_fxaa_help">Glättet Kanten in einem letzten Schritt. Geht mit und ohne MSAA; das Bild wird etwas weicher, das HUD bleibt scharf.</string>
     <string name="menu_fps_display">FPS-Anzeige oben links</string>

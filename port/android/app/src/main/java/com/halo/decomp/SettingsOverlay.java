@@ -43,7 +43,7 @@ final class SettingsOverlay {
     static native void nativeCheatAction(int action);
     static native int nativeCheatResult(int action);
     static native void nativeMsaa(int samples);
-    static native void nativeDepthOfField(boolean on);
+    static native void nativeDepthOfField(int mode);
     static native void nativeDepthOfFieldStrength(int percent);
     static native int nativeMsaaLimit();
     static native void nativeFxaa(boolean on);
@@ -94,6 +94,11 @@ final class SettingsOverlay {
     // the depth of field's strength in per cent, in steps of 10 (wish of the project owner, 02.11.2026: the
     // first build blurred too much; 100 % is that one, 50 % the default)
     static final int DOF_MIN=10, DOF_MAX=200, DOF_STEP=10, DOF_DEFAULT=50;
+    /** The depth of field's switch, as CubeEvil4's (28.11.2026): off, Dynamic (the crosshair's autofocus, until 1.1.4
+     *  the only one), Static (a fixed focus: the distance always soft). */
+    static final int DOF_OFF=0, DOF_DYNAMIC=1, DOF_STATIC=2;
+    /** A stored mode that is one of the three, else off; before 1.1.5 only "depth_of_field" (on: Dynamic) was kept. */
+    static int dofMode(int stored) { return stored==DOF_DYNAMIC || stored==DOF_STATIC ? stored : DOF_OFF; }
     /** A stored strength within the range and on a step, else the default. */
     static int dofStrength(int stored) {
         if(stored<DOF_MIN || stored>DOF_MAX || stored%DOF_STEP!=0) return DOF_DEFAULT;
@@ -193,8 +198,8 @@ final class SettingsOverlay {
     // 60 FPS with interpolation; off, the original 30 (sdl_platform.c)
     private boolean sixtyFps;
     private int textureFilter, cheatBits, msaaSamples, resolutionLines, upscalerChoice;
-    private boolean depthOfField, fxaa, fpsDisplay, mouseInvert, campaignUnlocked;
-    private int dofStrength, mouseSensitivity, touchSetting;
+    private boolean fxaa, fpsDisplay, mouseInvert, campaignUnlocked;
+    private int dofMode, dofStrength, mouseSensitivity, touchSetting;
     private final FpsCounter fps;
     private FrameLayout root;
     private LinearLayout body;
@@ -228,7 +233,8 @@ final class SettingsOverlay {
         cheatBits=prefs.getInt("cheats",0)&CHEAT_SWITCHES;
         campaignUnlocked=prefs.getBoolean("campaign_unlocked",false);
         msaaSamples=msaa(prefs.getInt("msaa",0));
-        depthOfField=prefs.getBoolean("depth_of_field",false);
+        dofMode=prefs.contains("depth_of_field_mode")?dofMode(prefs.getInt("depth_of_field_mode",DOF_OFF))
+            :prefs.getBoolean("depth_of_field",false)?DOF_DYNAMIC:DOF_OFF;
         dofStrength=dofStrength(prefs.getInt("depth_of_field_strength",DOF_DEFAULT));
         fxaa=prefs.getBoolean("fxaa",false);
         fpsDisplay=prefs.getBoolean("fps_display",false);
@@ -244,7 +250,7 @@ final class SettingsOverlay {
         nativeCheats(cheatBits);
         nativeCampaignUnlocked(campaignUnlocked);
         nativeMsaa(msaaSamples);
-        nativeDepthOfField(depthOfField);
+        nativeDepthOfField(dofMode);
         nativeDepthOfFieldStrength(dofStrength);
         nativeFxaa(fxaa);
         nativeResolution(resolutionLines);
@@ -371,6 +377,20 @@ final class SettingsOverlay {
             }
         });
         return b;
+    }
+    /** A cell that steps to its next value on each press, "label: value", lit unless the first (off). */
+    private Button cycle(MenuLayout.Buttons parent,String label,String[] values,int index,Changed<Integer> changed){
+        final int[] at={Math.max(0,Math.min(values.length-1,index))};
+        Button b=cellAction(parent,"",v->{
+            at[0]=(at[0]+1)%values.length;
+            cycleLabel((Button)v,label,values[at[0]],at[0]!=0);changed.accept(at[0]);
+        });
+        cycleLabel(b,label,values[at[0]],at[0]!=0);
+        return b;
+    }
+    private void cycleLabel(Button b,String label,String value,boolean lit){
+        b.setSelected(lit);
+        b.setText(activity.getString(R.string.menu_toggle_value,label,value));
     }
     private void toggleLabel(Button b,String label,boolean on){
         b.setSelected(on);
@@ -647,16 +667,18 @@ final class SettingsOverlay {
         // the switch and its strength side by side (wish of the project owner, 02.11.2026)
         MenuLayout.Buttons focus=pair(labelled(R.string.menu_side_focus));
         SliderCell[] strength=new SliderCell[1];
-        toggle(focus,s(R.string.menu_dof),depthOfField,on->{
-            depthOfField=on;nativeDepthOfField(on);prefs.edit().putBoolean("depth_of_field",on).apply();
-            strength[0].setEnabled(on);strength[0].setFocusable(on);
+        // Off > Dynamic > Static, a press the next (as CubeEvil4's)
+        cycle(focus,s(R.string.menu_dof),new String[]{s(R.string.menu_off),s(R.string.menu_dof_dynamic),
+                s(R.string.menu_dof_static)},dofMode,mode->{
+            dofMode=mode;nativeDepthOfField(mode);prefs.edit().putInt("depth_of_field_mode",mode).apply();
+            boolean on=mode!=DOF_OFF;strength[0].setEnabled(on);strength[0].setFocusable(on);
         });
         strength[0]=sliderCell(focus,s(R.string.menu_dof_strength),(DOF_MAX-DOF_MIN)/DOF_STEP,(dofStrength-DOF_MIN)/DOF_STEP,
             p->(DOF_MIN+p*DOF_STEP)+" %",p->{
                 dofStrength=DOF_MIN+p*DOF_STEP;nativeDepthOfFieldStrength(dofStrength);
                 prefs.edit().putInt("depth_of_field_strength",dofStrength).apply();
             });
-        strength[0].setEnabled(depthOfField);strength[0].setFocusable(depthOfField);
+        strength[0].setEnabled(dofMode!=DOF_OFF);strength[0].setFocusable(dofMode!=DOF_OFF);
         help(R.string.menu_dof_help);
     }
     /** The game's screen's lines: the surface the menu lies over (the display's while it is not laid out yet). */

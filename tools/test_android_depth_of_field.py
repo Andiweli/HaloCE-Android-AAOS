@@ -58,6 +58,7 @@ expected = 2 ** (math.log2(10) + 0.1 * (math.log2(500) - math.log2(10)))
 assert abs(result['focus3'] - expected) / expected < 0.01, (result, expected)
 assert result['farSpread'] <= 20, result      # 0/255 checkers within 20 of grey
 assert result['nearSame'], result
+assert result['staticFar'] <= 20 and result['staticNear'], result   # Static: the near sharp, the far soft
 assert result['redNear'] <= 8, result         # the weapon's red beside it, of 255
 assert result['fxaaEdge'] >= 2, result        # a staircase: pixels between black and white
 assert result['fxaaFlat'], result             # flat areas as they were

@@ -168,6 +168,16 @@ assert 'SeekBar' not in overlay, 'no bare slider rows left'
 assert 'percentCell(single(gyroGroup),R.string.menu_gyro_sensitivity,GYRO)' in overlay
 assert 'percentCell(single(sound),R.string.menu_master,MASTER)' in overlay
 assert 'single(labelled(R.string.menu_side_textures))' in overlay and 'sliderCell(textures,s(R.string.menu_texture_filter)' in overlay
+# the depth of field Off > Dynamic > Static, as CubeEvil4's (28.11.2026); before, "depth_of_field" on was Dynamic
+display_page_dof = method('private void display(')
+assert 'cycle(focus,s(R.string.menu_dof),new String[]{s(R.string.menu_off),s(R.string.menu_dof_dynamic),' in display_page_dof
+assert 'nativeDepthOfField(mode)' in display_page_dof and 'putInt("depth_of_field_mode",mode)' in display_page_dof
+assert 'prefs.getBoolean("depth_of_field",false)?DOF_DYNAMIC:DOF_OFF' in overlay, 'the old switch carried over'
+assert (strings('values-de')['menu_dof_dynamic'], strings('values-de')['menu_dof_static']) == ('Dynamisch', 'Statisch')
+assert 'int host_settings_depth_of_field_static(' in (ROOT / 'port/android/host/host_touch.c').read_text()
+assert 'host_settings_depth_of_field_static' in (ROOT / 'port/android/host_imports.list').read_text().split()
+gl_dof = (ROOT / 'port/linux/src/d3d8_gl.c').read_text()
+assert 'glUniform1f(dof.blur_fixed_focus, fixed ? DOF_STATIC_FOCUS : 0.0f);' in gl_dof, 'Static: a fixed focus'
 # the touch controls Auto / Force / Suppress first under Controls, kept and handed to HaloPort (23.11.2026)
 controls_page = method('private void controls(')
 assert controls_page.index('R.string.menu_touch') < controls_page.index('R.string.menu_motion'), 'touch first'
@@ -214,7 +224,7 @@ assert 'enableUpscaler(upscaling[0],upscales(resolutionLines,screenLines))' in d
 assert 'nativeResolution(resolutionLines);' in overlay and 'nativeUpscaler(upscalerChoice);' in overlay
 for key in ('"resolution"', '"upscaler"'):
     assert overlay.count(key) >= 2, key + ' read and kept'
-for key in ('"texture_filter"', '"cheats"', '"campaign_unlocked"', '"msaa"', '"depth_of_field"', '"depth_of_field_strength"', '"fxaa"',
+for key in ('"texture_filter"', '"cheats"', '"campaign_unlocked"', '"msaa"', '"depth_of_field_mode"', '"depth_of_field_strength"', '"fxaa"',
             '"fps_display"', '"sixty_fps"', '"gyro_aim"', '"gyro_invert_pitch"', '"mouse_sensitivity"', '"mouse_invert"'):
     assert overlay.count(key) >= 2, key + ' read and kept'
 controls_page = method('private void controls(')

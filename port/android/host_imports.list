@@ -80,6 +80,7 @@ host_settings_texture_filter
 host_settings_msaa
 host_settings_msaa_limit
 host_settings_depth_of_field
+host_settings_depth_of_field_static
 host_settings_fxaa
 host_settings_picture
 host_settings_game_frame

@@ -324,12 +324,15 @@ screen's refresh rate and the size the pictures are drawn at, as
 **FXAA** (off by default; CubeEvil4's shader) smooths the edges once more
 on the world and the weapon, with or without MSAA, before the HUD.
 
-**Depth of field** (off by default) is an autofocus of this port's own
+**Depth of field** (off by default; a press steps Off > **Dynamic** >
+**Static**, as CubeEvil4's) is this port's own: Dynamic is an autofocus
 (`xgpu_post_process` in `d3d8_gl.c`, called by `render_window` in
 `source/render/render.c` after the world, its effects and fog, before the
 lens flares, the HUD and the menus): the distance at the crosshair is in
 focus, followed over about a third of a second; what lies behind it blurs
-more the farther it is, never what is in front. The first-person weapon,
+more the farther it is, never what is in front. Static has no autofocus:
+its focus is fixed a world unit and a half ahead (`DOF_STATIC_FOCUS`), so
+what is near stays sharp and the distance is always soft. The first-person weapon,
 which the game marks in bit 0 of the stencil, stays sharp and is not
 blurred into the world. Only with one player on the screen. A slider
 beside the switch sets its strength, 10 to 200 % (50 % by default; 100 %
@@ -415,6 +418,10 @@ folder: first make a copy of `maps/` and `save/`.
   controller's back button for as long as it is held (the scoreboard of a
   network game); until 1.1.4 holding it opened the menu and a tap was
   back.
+- Depth of field, as CubeEvil4's: a press steps **Off** > **Dynamic** (the
+  autofocus on what the crosshair points at, as until now) > **Static**
+  (no autofocus: the near stays sharp, the distance is always soft). The
+  strength slider applies to both. An earlier "on" becomes Dynamic.
 
 ### Changes in 1.1.4
 

@@ -4887,13 +4887,18 @@ and 6 more (dof_blur); the widest blur a hundredth of the screen's height
 and a tenth more. The menu's strength s (0.1 to 2) widens the blur s times
 and brings where it starts and where it is full nearer by 1/s */
 #define DOF_RADIUS 0.011f
+/* the menu's Static depth of field (wish of the project owner, 28.11.2026, as
+CubeEvil4's): no autofocus, a fixed focus a world unit and a half ahead, so
+the near stays sharp and the distance is always soft (at 50 %: from about 5
+units on, full at 23) */
+#define DOF_STATIC_FOCUS 1.5f
 
 static struct
 {
 	BOOL failed, ready;
 	GLuint vertex_array;
 	GLuint mask_program, focus_program, blur_program, fxaa_program;
-	GLint focus_clip, focus_rate, blur_clip, blur_radius, blur_strength, fxaa_texel;
+	GLint focus_clip, focus_rate, blur_clip, blur_radius, blur_strength, blur_fixed_focus, fxaa_texel;
 	GLuint color, depth, framebuffer;
 	GLuint focus[2], focus_framebuffer[2];
 	int focus_current;
@@ -4953,6 +4958,7 @@ static const char dof_focus[] =
 static const char dof_blur[] =
 	"uniform vec2 radius;\n"
 	"uniform float strength;\n"
+	"uniform float fixed_focus;\n"
 	"float focus;\n"
 	"float blur(float z)\n"
 	"{\n"
@@ -4962,7 +4968,7 @@ static const char dof_blur[] =
 	"void main()\n"
 	"{\n"
 	"\tvec4 encoded = texture(focus_texture, vec2(0.5));\n"
-	"\tfocus = exp2((encoded.r + encoded.g / 255.0) * %.4f + (%.4f));\n"
+	"\tfocus = fixed_focus > 0.0 ? fixed_focus : exp2((encoded.r + encoded.g / 255.0) * %.4f + (%.4f));\n"
 	"\tvec4 sharp = texture(color_texture, uv);\n"
 	"\tfloat amount = blur(linear_depth(texture(depth_texture, uv).r));\n"
 	"\tif (amount < 0.02)\n"
@@ -5087,6 +5093,7 @@ static BOOL dof_prepare(GLsizei width, GLsizei height)
 		dof.blur_clip = glGetUniformLocation(dof.blur_program, "clip");
 		dof.blur_radius = glGetUniformLocation(dof.blur_program, "radius");
 		dof.blur_strength = glGetUniformLocation(dof.blur_program, "strength");
+		dof.blur_fixed_focus = glGetUniformLocation(dof.blur_program, "fixed_focus");
 		dof.fxaa_texel = glGetUniformLocation(dof.fxaa_program, "texel");
 		glGenVertexArrays(1, &dof.vertex_array);
 		glGenTextures(1, &dof.color);
@@ -5160,12 +5167,13 @@ void xgpu_post_process(float z_near, float z_far)
 	struct render_target_entry *color, *depth;
 	GLuint game_framebuffer;
 	GLsizei width, height;
-	BOOL has_depth, blur, smooth;
+	BOOL has_depth, blur, smooth, fixed;
 	int next, strength;
 
 	if (dof.failed)
 		return;
 	strength = host_settings_depth_of_field();
+	fixed = host_settings_depth_of_field_static() != 0;
 	blur = strength > 0 && z_near > 0.0f && z_far > z_near;
 	smooth = host_settings_fxaa() != 0;
 	if (!blur && !smooth)
@@ -5226,25 +5234,34 @@ void xgpu_post_process(float z_near, float z_far)
 		glStencilFunc(GL_EQUAL, 1, 1);
 		glUseProgram(dof.mask_program);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
-		/* the focus, from where it was (afresh after frames without) */
+		/* the focus, from where it was (afresh after frames without); Static
+		has none to follow */
 		glDisable(GL_STENCIL_TEST);
 		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-		if (dof.last_frame + 2 < device.frame || dof.last_frame > device.frame)
+		if (fixed)
 		{
-			glBindFramebuffer(GL_FRAMEBUFFER, dof.focus_framebuffer[dof.focus_current]);
-			glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-			glClear(GL_COLOR_BUFFER_BIT);
+			next = dof.focus_current;
+			dof.last_frame = 0;
 		}
-		next = 1 - dof.focus_current;
-		glBindFramebuffer(GL_FRAMEBUFFER, dof.focus_framebuffer[next]);
-		glViewport(0, 0, 1, 1);
-		glUseProgram(dof.focus_program);
-		glUniform2f(dof.focus_clip, z_near, z_far);
-		/* about a third of a second to settle at 30 frames a second, as long at 60 */
-		glUniform1f(dof.focus_rate, halo_interpolation_enabled() ? 0.05f : 0.1f);
-		dof_bind_textures(dof.focus[dof.focus_current]);
-		glDrawArrays(GL_TRIANGLES, 0, 3);
-		dof.focus_current = next;
+		else
+		{
+			if (dof.last_frame + 2 < device.frame || dof.last_frame > device.frame)
+			{
+				glBindFramebuffer(GL_FRAMEBUFFER, dof.focus_framebuffer[dof.focus_current]);
+				glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+				glClear(GL_COLOR_BUFFER_BIT);
+			}
+			next = 1 - dof.focus_current;
+			glBindFramebuffer(GL_FRAMEBUFFER, dof.focus_framebuffer[next]);
+			glViewport(0, 0, 1, 1);
+			glUseProgram(dof.focus_program);
+			glUniform2f(dof.focus_clip, z_near, z_far);
+			/* about a third of a second to settle at 30 frames a second, as long at 60 */
+			glUniform1f(dof.focus_rate, halo_interpolation_enabled() ? 0.05f : 0.1f);
+			dof_bind_textures(dof.focus[dof.focus_current]);
+			glDrawArrays(GL_TRIANGLES, 0, 3);
+			dof.focus_current = next;
+		}
 		/* the world again, blurred behind the focus; not the weapon, not alpha */
 		glBindFramebuffer(GL_FRAMEBUFFER, game_framebuffer);
 		glViewport(0, 0, width, height);
@@ -5256,10 +5273,12 @@ void xgpu_post_process(float z_near, float z_far)
 		glUniform2f(dof.blur_radius, DOF_RADIUS * (float)strength / 100.0f * (float)height / (float)width,
 			DOF_RADIUS * (float)strength / 100.0f);
 		glUniform1f(dof.blur_strength, (float)strength / 100.0f);
+		glUniform1f(dof.blur_fixed_focus, fixed ? DOF_STATIC_FOCUS : 0.0f);
 		dof_bind_textures(dof.focus[next]);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 		glDisable(GL_STENCIL_TEST);
-		dof.last_frame = device.frame;
+		if (!fixed)
+			dof.last_frame = device.frame;
 	}
 	if (smooth)
 	{

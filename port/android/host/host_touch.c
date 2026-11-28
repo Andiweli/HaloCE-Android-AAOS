@@ -283,8 +283,12 @@ static int settings_msaa, settings_depth_of_field, settings_msaa_limit=-1;
 JNIEXPORT void JNICALL Java_com_halo_decomp_SettingsOverlay_nativeMsaa(JNIEnv *e,jclass c,jint samples) {
     pthread_mutex_lock(&lock); settings_msaa=samples<2?0:samples>8?8:samples; pthread_mutex_unlock(&lock);
 }
-JNIEXPORT void JNICALL Java_com_halo_decomp_SettingsOverlay_nativeDepthOfField(JNIEnv *e,jclass c,jboolean on) {
-    pthread_mutex_lock(&lock); settings_depth_of_field=on!=0; pthread_mutex_unlock(&lock);
+/* the depth of field: 0 off, 1 Dynamic (the autofocus), 2 Static (a fixed focus) */
+JNIEXPORT void JNICALL Java_com_halo_decomp_SettingsOverlay_nativeDepthOfField(JNIEnv *e,jclass c,jint mode) {
+    pthread_mutex_lock(&lock); settings_depth_of_field=mode==1||mode==2?mode:0; pthread_mutex_unlock(&lock);
+}
+int host_settings_depth_of_field_static(void) {
+    pthread_mutex_lock(&lock); int fixed=settings_depth_of_field==2; pthread_mutex_unlock(&lock); return fixed;
 }
 JNIEXPORT jint JNICALL Java_com_halo_decomp_SettingsOverlay_nativeMsaaLimit(JNIEnv *e,jclass c) {
     pthread_mutex_lock(&lock); int limit=settings_msaa_limit; pthread_mutex_unlock(&lock); return limit;

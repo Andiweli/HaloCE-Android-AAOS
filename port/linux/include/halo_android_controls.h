@@ -24,6 +24,9 @@ int host_settings_msaa(void);
 void host_settings_msaa_limit(int samples);
 /* The menu's depth of field: its strength in per cent (10 to 200), 0 while off. */
 int host_settings_depth_of_field(void);
+/* Nonzero: the menu's depth of field is Static (a fixed focus, the distance
+always soft), not Dynamic (the crosshair's autofocus). */
+int host_settings_depth_of_field_static(void);
 /* The menu's FPS display: a picture shown (at the size it was drawn), a frame the game advanced in. */
 void host_settings_picture(int width, int height);
 void host_settings_game_frame(void);

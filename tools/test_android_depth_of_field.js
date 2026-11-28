@@ -76,6 +76,20 @@ const src = n => fs.readFileSync(dir + '/' + n, 'utf8');
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) depth[y * W + x] = d(500);
     gl.bindTexture(gl.TEXTURE_2D, td); gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT32F, W, H, 0, gl.DEPTH_COMPONENT, gl.FLOAT, depth);
     out.focus3 = runFocus(0, 1, 0.1);
+    // Static (28.11.2026): a fixed focus of 1.5, whatever the focus texture says: a block at 1 sharp, the far soft
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
+      depth[y * W + x] = d((x >= 36 && x < 60 && y >= 14 && y < 34) ? 1.0 : 500);
+    gl.bindTexture(gl.TEXTURE_2D, td); gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT32F, W, H, 0, gl.DEPTH_COMPONENT, gl.FLOAT, depth);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fo); gl.viewport(0, 0, W, H); gl.useProgram(pb);
+    gl.uniform1f(gl.getUniformLocation(pb, 'fixed_focus'), 1.5);
+    bind(tf[1]); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.uniform1f(gl.getUniformLocation(pb, 'fixed_focus'), 0.0);
+    const st = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, st);
+    let staticFar = 0, staticNear = true;
+    for (let y = 2; y < 10; y++) for (let x = 4; x < 30; x++) staticFar = Math.max(staticFar, Math.abs(st[(y * W + x) * 4 + 1] - 127.5));
+    for (let y = 16; y < 32; y++) for (let x = 38; x < 58; x++)
+      if (st[(y * W + x) * 4 + 1] !== (((x + y) & 1) ? 255 : 0)) staticNear = false;
+    out.staticFar = staticFar; out.staticNear = staticNear;
     // FXAA: a hard diagonal staircase (white below x = y / 2 + 10), alpha 0.5 everywhere
     const edge = new Uint8Array(W * H * 4);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
