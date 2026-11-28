@@ -378,20 +378,6 @@ final class SettingsOverlay {
         });
         return b;
     }
-    /** A cell that steps to its next value on each press, "label: value", lit unless the first (off). */
-    private Button cycle(MenuLayout.Buttons parent,String label,String[] values,int index,Changed<Integer> changed){
-        final int[] at={Math.max(0,Math.min(values.length-1,index))};
-        Button b=cellAction(parent,"",v->{
-            at[0]=(at[0]+1)%values.length;
-            cycleLabel((Button)v,label,values[at[0]],at[0]!=0);changed.accept(at[0]);
-        });
-        cycleLabel(b,label,values[at[0]],at[0]!=0);
-        return b;
-    }
-    private void cycleLabel(Button b,String label,String value,boolean lit){
-        b.setSelected(lit);
-        b.setText(activity.getString(R.string.menu_toggle_value,label,value));
-    }
     private void toggleLabel(Button b,String label,boolean on){
         b.setSelected(on);
         b.setText(activity.getString(R.string.menu_toggle_value,label,s(on?R.string.menu_on:R.string.menu_off)));
@@ -667,9 +653,9 @@ final class SettingsOverlay {
         // the switch and its strength side by side (wish of the project owner, 02.11.2026)
         MenuLayout.Buttons focus=pair(labelled(R.string.menu_side_focus));
         SliderCell[] strength=new SliderCell[1];
-        // Off > Dynamic > Static, a press the next (as CubeEvil4's)
-        cycle(focus,s(R.string.menu_dof),new String[]{s(R.string.menu_off),s(R.string.menu_dof_dynamic),
-                s(R.string.menu_dof_static)},dofMode,mode->{
+        // Off / Dynamic / Static as an arrow cell, as every choice of more than on and off (28.11.2026)
+        selector(focus,R.string.menu_dof,new String[]{s(R.string.menu_off),s(R.string.menu_dof_dynamic),
+                s(R.string.menu_dof_static)},new int[]{DOF_OFF,DOF_DYNAMIC,DOF_STATIC},dofMode,mode->{
             dofMode=mode;nativeDepthOfField(mode);prefs.edit().putInt("depth_of_field_mode",mode).apply();
             boolean on=mode!=DOF_OFF;strength[0].setEnabled(on);strength[0].setFocusable(on);
         });

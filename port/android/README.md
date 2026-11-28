@@ -324,7 +324,7 @@ screen's refresh rate and the size the pictures are drawn at, as
 **FXAA** (off by default; CubeEvil4's shader) smooths the edges once more
 on the world and the weapon, with or without MSAA, before the HUD.
 
-**Depth of field** (off by default; a press steps Off > **Dynamic** >
+**Depth of field** (off by default; an arrow cell, Off / **Dynamic** /
 **Static**, as CubeEvil4's) is this port's own: Dynamic is an autofocus
 (`xgpu_post_process` in `d3d8_gl.c`, called by `render_window` in
 `source/render/render.c` after the world, its effects and fog, before the
@@ -418,7 +418,7 @@ folder: first make a copy of `maps/` and `save/`.
   controller's back button for as long as it is held (the scoreboard of a
   network game); until 1.1.4 holding it opened the menu and a tap was
   back.
-- Depth of field, as CubeEvil4's: a press steps **Off** > **Dynamic** (the
+- Depth of field, as CubeEvil4's: an arrow cell, **Off** / **Dynamic** (the
   autofocus on what the crosshair points at, as until now) > **Static**
   (no autofocus: the near stays sharp, the distance is always soft). The
   strength slider applies to both. An earlier "on" becomes Dynamic.

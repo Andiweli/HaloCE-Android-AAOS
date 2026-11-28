@@ -170,7 +170,8 @@ assert 'percentCell(single(sound),R.string.menu_master,MASTER)' in overlay
 assert 'single(labelled(R.string.menu_side_textures))' in overlay and 'sliderCell(textures,s(R.string.menu_texture_filter)' in overlay
 # the depth of field Off > Dynamic > Static, as CubeEvil4's (28.11.2026); before, "depth_of_field" on was Dynamic
 display_page_dof = method('private void display(')
-assert 'cycle(focus,s(R.string.menu_dof),new String[]{s(R.string.menu_off),s(R.string.menu_dof_dynamic),' in display_page_dof
+assert 'selector(focus,R.string.menu_dof,new String[]{s(R.string.menu_off),s(R.string.menu_dof_dynamic),' in display_page_dof
+assert 'new int[]{DOF_OFF,DOF_DYNAMIC,DOF_STATIC},dofMode,mode->' in display_page_dof, 'an arrow cell, as MSAA'
 assert 'nativeDepthOfField(mode)' in display_page_dof and 'putInt("depth_of_field_mode",mode)' in display_page_dof
 assert 'prefs.getBoolean("depth_of_field",false)?DOF_DYNAMIC:DOF_OFF' in overlay, 'the old switch carried over'
 assert (strings('values-de')['menu_dof_dynamic'], strings('values-de')['menu_dof_static']) == ('Dynamisch', 'Statisch')
