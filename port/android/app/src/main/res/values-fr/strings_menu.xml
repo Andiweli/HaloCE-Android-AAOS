@@ -131,7 +131,7 @@
     <string name="menu_keys_flashlight">Q</string>
     <string name="menu_key_pause">Menu pause</string>
     <string name="menu_keys_pause">Échap</string>
-    <string name="menu_key_menu">Retour · maintenu : ce menu</string>
+    <string name="menu_key_menu">Ce menu · maintenu : Retour</string>
     <string name="menu_keys_menu">F1</string>
     <string name="menu_key_pointer">Libérer / capturer la souris</string>
     <string name="menu_keys_pointer">F12</string>

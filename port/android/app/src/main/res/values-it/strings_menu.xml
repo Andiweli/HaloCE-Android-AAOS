@@ -131,7 +131,7 @@
     <string name="menu_keys_flashlight">Q</string>
     <string name="menu_key_pause">Menu di pausa</string>
     <string name="menu_keys_pause">Esc</string>
-    <string name="menu_key_menu">Indietro · tenuto: questo menu</string>
+    <string name="menu_key_menu">Questo menu · tenuto: Indietro</string>
     <string name="menu_keys_menu">F1</string>
     <string name="menu_key_pointer">Liberare / catturare il mouse</string>
     <string name="menu_keys_pointer">F12</string>

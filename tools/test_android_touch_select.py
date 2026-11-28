@@ -31,7 +31,7 @@ fields = activity[activity.index("    private final android.os.Handler settingsH
                   activity.index("    void releaseGameKeys()")]
 methods = "\n".join(block(activity, marker) for marker in (
     "    private void cancelSelect()", "    private void beginSelect(",
-    "    private void endSelect(", "    void touchSelect(", "    void cancelTouchSelect()"))
+    "    private void endSelect(", "    private void openMenu(", "    void touchSelect(", "    void cancelTouchSelect()"))
 dispatch = block(activity, "        boolean gamepadBack =")
 shell = '''package com.halo.decomp;
 public class HaloActivity extends android.content.Context {
@@ -133,7 +133,7 @@ stubs = {
         public final View decor=new View();public View getDecorView(){return decor;}
     }''',
     "android/view/MotionEvent": '''public class MotionEvent {
-        public static final int ACTION_CANCEL=3;
+        public static final int ACTION_UP=1,ACTION_CANCEL=3,ACTION_POINTER_UP=6;
         private final int action;public MotionEvent(int action){this.action=action;}
         public int getActionMasked(){return action;}
     }''',
@@ -204,7 +204,9 @@ stubs = {
         }
         public void releaseAllInputs(){if(selectPressed){selectPressed=false;listener.onAction("select",false);}}
         public boolean onTouchEvent(android.view.MotionEvent event){
-            if(event.getActionMasked()==3)releaseAllInputs();return true;
+            if(event.getActionMasked()==3)releaseAllInputs();
+            if(event.getActionMasked()==1 && selectPressed)press("select",false);
+            return true;
         }
     }''',
 }
@@ -215,7 +217,10 @@ import android.view.*;
 import com.ast.retrotouch.*;
 class TouchSelectTest {
     static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
-    static void press(RetroTouchView view,boolean down){view.press("select",down);}
+    // a finger on SELECT; it lets go through the touch listener, as a real lift does
+    static void press(RetroTouchView view,boolean down){
+        if(down)view.press("select",true);else view.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP));
+    }
     static boolean containsSelect(RetroTouchLayout layout){
         return layout.getControls().stream().anyMatch(c->"select".equals(c.getActionId()));
     }
@@ -246,34 +251,39 @@ class TouchSelectTest {
         check(containsSelect(v.gameplay) && containsSelect(v.navigation),"both default layouts have SELECT");
         check(v.gameplay.getGameId().equals("halo_ce_gameplay_v1") &&
             v.navigation.getGameId().equals("halo_ce_navigation_v2"),"gameplay layout kept, menus' layout new");
-        press(v,true);Handler.advance(600);check(a.settings.opens==0,"inactive adapter blocks SELECT");
+        press(v,true);press(v,false);Handler.advance(600);check(a.settings.opens==0,"inactive adapter blocks SELECT");
         p.resume();Handler.advance(0);HaloPort.actions.clear();
-        press(v,true);Handler.advance(499);check(a.settings.opens==0,"499 ms cannot open overlay");
-        Handler.advance(1);check(a.settings.opens==1 && a.settings.open,"500 ms opens without controller device");
+        // a tap of SELECT opens the in-game menu when it is let go (28.11.2026, as CubeEvil4's)
+        press(v,true);Handler.advance(100);check(a.settings.opens==0,"nothing while it is held");
+        press(v,false);check(a.settings.opens==1 && a.settings.open,"a touch tap opens the menu without a controller");
         check(v.visibility==View.GONE,"overlay hides touch controls");
-        check(HaloPort.actions.isEmpty(),"overlay release cannot inject Back or native SELECT bit");
-        press(v,false);Handler.advance(600);check(a.settings.opens==1,"long press opens once");
+        check(HaloPort.actions.isEmpty(),"a tap injects no Back");
         a.settings.close();Handler.advance(100);
-
-        press(v,true);Handler.advance(100);press(v,false);Handler.advance(600);
-        check(a.settings.opens==1 && HaloPort.actions.isEmpty(),"short touch tap neither opens nor navigates");
+        // held half a second: Halo's Back for as long as it is held, no menu
+        press(v,true);Handler.advance(499);check(HaloPort.actions.isEmpty(),"499 ms: nothing yet");
+        Handler.advance(1);check(HaloPort.actions.equals(java.util.List.of("9:true")),"500 ms holds Halo's Back");
+        press(v,false);check(a.settings.opens==1 && HaloPort.actions.equals(java.util.List.of("9:true","9:false")),
+            "its release lets Back go and opens nothing");
+        HaloPort.actions.clear();
         press(v,true);Handler.advance(100);v.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_CANCEL));
-        Handler.advance(600);check(a.settings.opens==1,"canceled touch removes timer");
-        press(v,true);p.focusLost();Handler.advance(600);check(a.settings.opens==1,"focus loss removes timer");
-        a.window.decor.focused=false;press(v,true);Handler.advance(600);
-        check(a.settings.opens==1,"unfocused window cannot start timer");a.window.decor.focused=true;
-        press(v,true);p.suspend();Handler.advance(600);check(a.settings.opens==1,"suspend removes timer");
+        Handler.advance(600);check(a.settings.opens==1 && HaloPort.actions.isEmpty(),"canceled touch: neither menu nor Back");
+        press(v,true);Handler.advance(600);p.focusLost();
+        check(HaloPort.actions.equals(java.util.List.of("9:true","9:false")),"focus loss lets a held Back go");
+        HaloPort.actions.clear();press(v,false);check(a.settings.opens==1 && HaloPort.actions.isEmpty(),"and its release does nothing");
+        a.window.decor.focused=false;press(v,true);press(v,false);Handler.advance(600);
+        check(a.settings.opens==1,"unfocused window: no menu");a.window.decor.focused=true;
+        press(v,true);p.suspend();press(v,false);Handler.advance(600);check(a.settings.opens==1,"suspend cancels the press");
         p.resume();Handler.advance(0);
-        press(v,true);v.setEditing(true);Handler.advance(600);check(a.settings.opens==1,"editor release removes timer");
-        press(v,true);Handler.advance(600);check(a.settings.opens==1,"editing cannot open settings");
+        press(v,true);v.setEditing(true);press(v,false);Handler.advance(600);check(a.settings.opens==1,"the editor cancels the press");
+        press(v,true);press(v,false);check(a.settings.opens==1,"editing cannot open settings");
         v.setEditing(false);HaloPort.actions.clear();
-        press(v,true);ControllerPresence.connected=true;Handler.advance(600);
-        check(a.settings.opens==1 && v.visibility==View.GONE,"controller connection cancels touch hold");
-        press(v,true);Handler.advance(600);check(a.settings.opens==1,"hidden touch control remains blocked");
+        press(v,true);ControllerPresence.connected=true;Handler.advance(600);press(v,false);
+        check(a.settings.opens==1 && v.visibility==View.GONE && HaloPort.actions.isEmpty(),"controller connection cancels the touch press");
+        press(v,true);press(v,false);check(a.settings.opens==1,"hidden touch control remains blocked");
         ControllerPresence.connected=false;Handler.advance(100);
-        press(v,true);HaloPort.engineMode=1;Handler.advance(600);
-        check(a.settings.opens==1 && v.getMode()==RetroTouchMode.NAVIGATION,"mode switch cancels pending hold");
-        press(v,true);Handler.advance(500);check(a.settings.opens==2,"navigation layout also opens overlay");
+        press(v,true);HaloPort.engineMode=1;Handler.advance(600);press(v,false);
+        check(a.settings.opens==1 && v.getMode()==RetroTouchMode.NAVIGATION,"mode switch cancels a pending press");
+        press(v,true);press(v,false);check(a.settings.opens==2,"navigation layout also opens overlay");
         a.settings.close();Handler.advance(100);HaloPort.actions.clear();
 
         v.press("nav_right",true);v.press("nav_right",false);
@@ -285,44 +295,48 @@ class TouchSelectTest {
             "menu buttons press the actions they stand for");
         v.press("menu_back",false);v.press("menu_x",false);v.press("menu_y",false);HaloPort.actions.clear();
         HaloPort.actions.clear();a.physical(key(true,false,0));Handler.advance(100);a.physical(key(false,false,0));
-        check(HaloPort.actions.equals(java.util.Arrays.asList("9:true","9:false")),"physical short SELECT retains Back");
-        HaloPort.actions.clear();a.physical(key(true,false,0));a.physical(key(true,false,1));
-        Handler.advance(500);check(a.settings.opens==3,"physical long SELECT still opens once");
-        a.physical(key(false,false,0));check(HaloPort.actions.isEmpty(),"physical long hold does not inject Back");
-        a.settings.close();Handler.advance(100);
-        a.physical(key(true,false,0));InputDevice.present=false;Handler.advance(500);
-        check(a.settings.opens==3,"removed physical device cannot open overlay");a.physical(key(false,true,0));
+        check(a.settings.opens==3 && a.settings.open && HaloPort.actions.isEmpty(),"physical SELECT tap opens the menu");
+        a.physical(key(true,false,0));a.physical(key(false,false,0));
+        check(!a.settings.open && HaloPort.actions.isEmpty(),"SELECT again closes it");
+        HaloPort.actions.clear();a.physical(key(true,false,0));a.physical(key(true,false,1));Handler.advance(500);
+        check(HaloPort.actions.equals(java.util.List.of("9:true")),"physical SELECT held holds Halo's Back");
+        a.physical(key(false,false,0));
+        check(a.settings.opens==3 && HaloPort.actions.equals(java.util.List.of("9:true","9:false")),"its release lets Back go, no menu");
+        HaloPort.actions.clear();
+        a.physical(key(true,false,0));InputDevice.present=false;a.physical(key(false,false,0));
+        check(a.settings.opens==3,"removed physical device cannot open overlay");
         InputDevice.present=true;
-        a.physical(key(true,false,0));a.cancelAll();Handler.advance(600);
-        check(a.settings.opens==3,"activity lifecycle cancellation removes physical timer");
-        press(v,true);a.physical(key(false,false,0));Handler.advance(500);
-        check(a.settings.opens==4,"other input source cannot release touch hold");
+        a.physical(key(true,false,0));a.physical(key(false,true,0));check(a.settings.opens==3,"a canceled SELECT opens nothing");
+        a.physical(key(true,false,0));a.cancelAll();a.physical(key(false,false,0));Handler.advance(600);
+        check(a.settings.opens==3 && HaloPort.actions.isEmpty(),"activity lifecycle cancellation ends the press");
+        a.movie=true;a.physical(key(true,false,0));a.physical(key(false,false,0));a.movie=false;
+        check(a.settings.opens==3 && HaloPort.actions.isEmpty(),"a tap during a film skips it, no menu");
+        press(v,true);a.physical(key(false,false,0));check(a.settings.opens==3,"other input source cannot release the touch press");
+        press(v,false);check(a.settings.opens==4,"the touch release opens it");
         a.settings.close();Handler.advance(100);
         check(HaloPort.actions.isEmpty(),"no unintended gameplay actions after cancellation");
         // a gamepad's Back stands in for SELECT (the Shield controller has none)
         HaloPort.actions.clear();check(a.physical(back(true,true,0)),"gamepad Back taken");Handler.advance(100);
         check(a.physical(back(false,true,0)),"its release taken");
-        check(a.settings.opens==4 && HaloPort.actions.equals(java.util.Arrays.asList("9:true","9:false")),
-            "short gamepad Back keeps Back");
-        HaloPort.actions.clear();a.physical(back(true,true,0));a.physical(back(true,true,1));Handler.advance(500);
-        check(a.settings.opens==5 && a.settings.open,"long gamepad Back opens the overlay");
-        check(a.physical(back(false,true,0)) && HaloPort.actions.isEmpty() && !a.held(),
-            "its release after opening injects nothing and ends the hold");
-        check(!a.physical(back(true,true,0)),"a new gamepad Back reaches the open overlay (closes it)");
+        check(a.settings.opens==5 && a.settings.open && HaloPort.actions.isEmpty(),"a gamepad Back tap opens the menu");
+        check(!a.physical(back(true,true,0)),"a new gamepad Back reaches the open overlay (its Back)");
         a.settings.close();Handler.advance(100);
-        a.physical(key(true,false,0));Handler.advance(500);check(a.settings.opens==6,"SELECT still opens after a Back hold");
-        a.physical(key(false,false,0));a.settings.close();Handler.advance(100);
+        HaloPort.actions.clear();a.physical(back(true,true,0));a.physical(back(true,true,1));Handler.advance(500);
+        check(HaloPort.actions.equals(java.util.List.of("9:true")),"a long gamepad Back holds Halo's Back");
+        check(a.physical(back(false,true,0)) && HaloPort.actions.equals(java.util.List.of("9:true","9:false")) && !a.held() &&
+            a.settings.opens==5,"its release lets it go and ends the hold");
+        HaloPort.actions.clear();
         check(!a.physical(back(true,false,0)) && !a.physical(back(false,false,0)) && !a.held(),
             "the phone's Back (no gamepad) is left alone");
-        Handler.advance(600);check(a.settings.opens==6 && HaloPort.actions.isEmpty(),"and opens nothing");
-        // a keyboard's F1 is SELECT: short Halo's Back, held the in-game menu
-        HaloPort.actions.clear();a.physical(new KeyEvent(KeyEvent.KEYCODE_F1,0x101,0,false,0));Handler.advance(100);
-        a.physical(new KeyEvent(KeyEvent.KEYCODE_F1,0x101,1,false,0));
-        check(a.settings.opens==6 && HaloPort.actions.equals(java.util.Arrays.asList("9:true","9:false")),
-            "short F1 keeps Back");
+        Handler.advance(600);check(a.settings.opens==5 && HaloPort.actions.isEmpty(),"and opens nothing");
+        // a keyboard's F1 is SELECT: a tap the in-game menu, held Halo's Back
+        HaloPort.actions.clear();a.physical(new KeyEvent(KeyEvent.KEYCODE_F1,0x101,0,false,0));Handler.advance(100);a.physical(new KeyEvent(KeyEvent.KEYCODE_F1,0x101,1,false,0));
+        check(a.settings.opens==6 && a.settings.open && HaloPort.actions.isEmpty(),"an F1 tap opens the in-game menu");
+        a.physical(new KeyEvent(KeyEvent.KEYCODE_F1,0x101,0,false,0));a.physical(new KeyEvent(KeyEvent.KEYCODE_F1,0x101,1,false,0));check(!a.settings.open,"F1 again closes it");
         HaloPort.actions.clear();a.physical(new KeyEvent(KeyEvent.KEYCODE_F1,0x101,0,false,0));Handler.advance(500);
-        check(a.settings.opens==7 && a.settings.open,"held F1 opens the in-game menu");
-        a.physical(new KeyEvent(KeyEvent.KEYCODE_F1,0x101,1,false,0));a.settings.close();Handler.advance(100);
+        check(HaloPort.actions.equals(java.util.List.of("9:true")),"F1 held holds Halo's Back");
+        a.physical(new KeyEvent(KeyEvent.KEYCODE_F1,0x101,1,false,0));check(a.settings.opens==6 && HaloPort.actions.equals(java.util.List.of("9:true","9:false")),"its release lets Back go");
+        HaloPort.actions.clear();
         // a keyboard or a mouse hides the touch controls; the mouse is told to the game
         HaloPort.mice.clear();ControllerPresence.keyboardMouse=ControllerPresence.KEYBOARD;Handler.advance(100);
         check(v.visibility==View.GONE && v.getMode()==RetroTouchMode.OFF,"a keyboard hides the touch controls");
@@ -382,10 +396,10 @@ class TouchSelectTest {
         HaloPort.actions.clear();v.press("fire",true);v.press("fire",false);
         check(HaloPort.actions.isEmpty(),"suppress: the buttons do nothing");
         p.fingerUsed();Handler.advance(100);check(v.visibility==View.GONE,"suppress: a finger leaves them hidden");
-        press(v,true);Handler.advance(600);check(a.settings.opens==7,"suppress: no touch SELECT");press(v,false);
+        press(v,true);press(v,false);Handler.advance(600);check(a.settings.opens==6 && !a.settings.open,"suppress: no touch SELECT");
         p.touchControls(HaloPort.TOUCH_AUTO);Handler.advance(100);check(v.visibility==View.VISIBLE,"auto again: shown");
         p.suspend();
-        System.out.println("Production SELECT adapter: both layouts/editor, 500 ms, reentrant release, cancel, focus, lifecycle, editor, controller, keyboard and mouse (connected or used, a finger brings touch back), the menu's Auto (the input used last)/Force/Suppress, mode, physical SELECT, F1 and gamepad Back passed.");
+        System.out.println("Production SELECT adapter: a tap opens the menu, held 500 ms Halo's Back; both layouts/editor, reentrant release, cancel, focus, lifecycle, editor, controller, keyboard and mouse (connected or used, a finger brings touch back), the menu's Auto (the input used last)/Force/Suppress, mode, physical SELECT, F1 and gamepad Back passed.");
     }
 }
 '''

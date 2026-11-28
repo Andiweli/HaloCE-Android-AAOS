@@ -116,6 +116,9 @@ final class SettingsOverlay {
     }
     static final int RESULT_NONE=0, RESULT_PENDING=1, RESULT_DONE=2, RESULT_MISSING=3, RESULT_NO_GAME=4;
     private static final long CHEAT_FLASH_MS=1500, CHEAT_WAIT_MS=3000;
+    // the menu slides up from the bottom and down again, the dimming fades (as CubeEvil4's, wish of the project
+    // owner, 28.11.2026); Android's animator duration scale applies, 0 shows it at once
+    static final long SLIDE_IN_MS=220, SLIDE_OUT_MS=180;
 
     /** What a key does in the menu; NONE: the game never sees it, PASS: Android's (the volume keys). */
     /** STEP_BACK / STEP_ON: L1 / R1 (Q / E, Page up / Page down) step the focused arrow or slider cell. */
@@ -450,6 +453,13 @@ final class SettingsOverlay {
                 box.height=Math.min(dp(650),Math.round(height*.94f));
                 super.onMeasure(widthSpec,heightSpec);
             }
+            // while it slides away after close() it is no longer the menu: it takes no input
+            @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+                return this!=root || super.dispatchTouchEvent(event);
+            }
+            @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent event){
+                return this!=root || super.dispatchGenericMotionEvent(event);
+            }
         };
         root.setBackgroundColor(DIM);root.setClickable(true);
         root.addView(panel,new FrameLayout.LayoutParams(dp(600),dp(400),Gravity.CENTER));
@@ -474,21 +484,42 @@ final class SettingsOverlay {
         scroll.addView(body);
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         parent.addView(root,new ViewGroup.LayoutParams(-1,-1));
+        root.setAlpha(0f);
+        panel.setTranslationY(parent.getHeight()>0?parent.getHeight():dp(800));
+        root.animate().alpha(1f).setDuration(SLIDE_IN_MS).start();
+        panel.animate().translationY(0f).setDuration(SLIDE_IN_MS)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         java.util.Arrays.fill(scrollY,0);page=HOME;lastMotion=0;lastDirection=0;
         showPage(HOME,controller);
         AppUpdate.check(activity,updates);
         root.post(refreshStickRoles);
     }
-    void close(){
+    void close(){close(true);}
+    /** Closes the menu at once; animated, it slides down first (it takes no input meanwhile). */
+    private void close(boolean animated){
         if(!isOpen())return;
         root.removeCallbacks(refreshStickRoles);
-        parent.removeView(root);root=null;body=null;scroll=null;title=null;cheatStatus=null;
+        final FrameLayout leaving=root;
+        leaving.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        leaving.clearFocus();
+        View sheet=leaving.getChildCount()>0?leaving.getChildAt(0):null;
+        if(animated && sheet!=null && leaving.isAttachedToWindow()){
+            leaving.animate().alpha(0f).setDuration(SLIDE_OUT_MS).start();
+            sheet.animate().translationY(Math.max(leaving.getHeight(),dp(400))).setDuration(SLIDE_OUT_MS)
+                .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                .withEndAction(()->parent.removeView(leaving)).start();
+        }else{
+            leaving.animate().cancel();
+            if(sheet!=null)sheet.animate().cancel();
+            parent.removeView(leaving);
+        }
+        root=null;body=null;scroll=null;title=null;cheatStatus=null;
         back=resume=update=null;java.util.Arrays.fill(navigation,null);
         java.util.Arrays.fill(sliders,null);
         ++serial;
         nativeOpen(false);activity.settingsVisibility(false);fps.pause(false);
     }
-    void suspend(){suspended=true;close();}
+    void suspend(){suspended=true;close(false);}
     void resume(){suspended=false;}
     /** Back (B, the system's): a page back to the start, from the start into the game. */
     void goBack(){
