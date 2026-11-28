@@ -43,7 +43,7 @@ final class SettingsOverlay {
     static native void nativeCheatAction(int action);
     static native int nativeCheatResult(int action);
     static native void nativeMsaa(int samples);
-    static native void nativeDepthOfField(boolean on);
+    static native void nativeDepthOfField(int mode);
     static native void nativeDepthOfFieldStrength(int percent);
     static native int nativeMsaaLimit();
     static native void nativeFxaa(boolean on);
@@ -94,6 +94,11 @@ final class SettingsOverlay {
     // the depth of field's strength in per cent, in steps of 10 (wish of the project owner, 02.11.2026: the
     // first build blurred too much; 100 % is that one, 50 % the default)
     static final int DOF_MIN=10, DOF_MAX=200, DOF_STEP=10, DOF_DEFAULT=50;
+    /** The depth of field's switch, as CubeEvil4's (28.11.2026): off, Dynamic (the crosshair's autofocus, until 1.1.4
+     *  the only one), Static (a fixed focus: the distance always soft). */
+    static final int DOF_OFF=0, DOF_DYNAMIC=1, DOF_STATIC=2;
+    /** A stored mode that is one of the three, else off; before 1.1.5 only "depth_of_field" (on: Dynamic) was kept. */
+    static int dofMode(int stored) { return stored==DOF_DYNAMIC || stored==DOF_STATIC ? stored : DOF_OFF; }
     /** A stored strength within the range and on a step, else the default. */
     static int dofStrength(int stored) {
         if(stored<DOF_MIN || stored>DOF_MAX || stored%DOF_STEP!=0) return DOF_DEFAULT;
@@ -116,6 +121,9 @@ final class SettingsOverlay {
     }
     static final int RESULT_NONE=0, RESULT_PENDING=1, RESULT_DONE=2, RESULT_MISSING=3, RESULT_NO_GAME=4;
     private static final long CHEAT_FLASH_MS=1500, CHEAT_WAIT_MS=3000;
+    // the menu slides up from the bottom and down again, the dimming fades (as CubeEvil4's, wish of the project
+    // owner, 28.11.2026); Android's animator duration scale applies, 0 shows it at once
+    static final long SLIDE_IN_MS=220, SLIDE_OUT_MS=180;
 
     /** What a key does in the menu; NONE: the game never sees it, PASS: Android's (the volume keys). */
     /** STEP_BACK / STEP_ON: L1 / R1 (Q / E, Page up / Page down) step the focused arrow or slider cell. */
@@ -190,8 +198,8 @@ final class SettingsOverlay {
     // 60 FPS with interpolation; off, the original 30 (sdl_platform.c)
     private boolean sixtyFps;
     private int textureFilter, cheatBits, msaaSamples, resolutionLines, upscalerChoice;
-    private boolean depthOfField, fxaa, fpsDisplay, mouseInvert, campaignUnlocked;
-    private int dofStrength, mouseSensitivity, touchSetting;
+    private boolean fxaa, fpsDisplay, mouseInvert, campaignUnlocked;
+    private int dofMode, dofStrength, mouseSensitivity, touchSetting;
     private final FpsCounter fps;
     private FrameLayout root;
     private LinearLayout body;
@@ -225,7 +233,8 @@ final class SettingsOverlay {
         cheatBits=prefs.getInt("cheats",0)&CHEAT_SWITCHES;
         campaignUnlocked=prefs.getBoolean("campaign_unlocked",false);
         msaaSamples=msaa(prefs.getInt("msaa",0));
-        depthOfField=prefs.getBoolean("depth_of_field",false);
+        dofMode=prefs.contains("depth_of_field_mode")?dofMode(prefs.getInt("depth_of_field_mode",DOF_OFF))
+            :prefs.getBoolean("depth_of_field",false)?DOF_DYNAMIC:DOF_OFF;
         dofStrength=dofStrength(prefs.getInt("depth_of_field_strength",DOF_DEFAULT));
         fxaa=prefs.getBoolean("fxaa",false);
         fpsDisplay=prefs.getBoolean("fps_display",false);
@@ -241,7 +250,7 @@ final class SettingsOverlay {
         nativeCheats(cheatBits);
         nativeCampaignUnlocked(campaignUnlocked);
         nativeMsaa(msaaSamples);
-        nativeDepthOfField(depthOfField);
+        nativeDepthOfField(dofMode);
         nativeDepthOfFieldStrength(dofStrength);
         nativeFxaa(fxaa);
         nativeResolution(resolutionLines);
@@ -450,6 +459,13 @@ final class SettingsOverlay {
                 box.height=Math.min(dp(650),Math.round(height*.94f));
                 super.onMeasure(widthSpec,heightSpec);
             }
+            // while it slides away after close() it is no longer the menu: it takes no input
+            @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+                return this!=root || super.dispatchTouchEvent(event);
+            }
+            @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent event){
+                return this!=root || super.dispatchGenericMotionEvent(event);
+            }
         };
         root.setBackgroundColor(DIM);root.setClickable(true);
         root.addView(panel,new FrameLayout.LayoutParams(dp(600),dp(400),Gravity.CENTER));
@@ -474,21 +490,42 @@ final class SettingsOverlay {
         scroll.addView(body);
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         parent.addView(root,new ViewGroup.LayoutParams(-1,-1));
+        root.setAlpha(0f);
+        panel.setTranslationY(parent.getHeight()>0?parent.getHeight():dp(800));
+        root.animate().alpha(1f).setDuration(SLIDE_IN_MS).start();
+        panel.animate().translationY(0f).setDuration(SLIDE_IN_MS)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         java.util.Arrays.fill(scrollY,0);page=HOME;lastMotion=0;lastDirection=0;
         showPage(HOME,controller);
         AppUpdate.check(activity,updates);
         root.post(refreshStickRoles);
     }
-    void close(){
+    void close(){close(true);}
+    /** Closes the menu at once; animated, it slides down first (it takes no input meanwhile). */
+    private void close(boolean animated){
         if(!isOpen())return;
         root.removeCallbacks(refreshStickRoles);
-        parent.removeView(root);root=null;body=null;scroll=null;title=null;cheatStatus=null;
+        final FrameLayout leaving=root;
+        leaving.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        leaving.clearFocus();
+        View sheet=leaving.getChildCount()>0?leaving.getChildAt(0):null;
+        if(animated && sheet!=null && leaving.isAttachedToWindow()){
+            leaving.animate().alpha(0f).setDuration(SLIDE_OUT_MS).start();
+            sheet.animate().translationY(Math.max(leaving.getHeight(),dp(400))).setDuration(SLIDE_OUT_MS)
+                .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                .withEndAction(()->parent.removeView(leaving)).start();
+        }else{
+            leaving.animate().cancel();
+            if(sheet!=null)sheet.animate().cancel();
+            parent.removeView(leaving);
+        }
+        root=null;body=null;scroll=null;title=null;cheatStatus=null;
         back=resume=update=null;java.util.Arrays.fill(navigation,null);
         java.util.Arrays.fill(sliders,null);
         ++serial;
         nativeOpen(false);activity.settingsVisibility(false);fps.pause(false);
     }
-    void suspend(){suspended=true;close();}
+    void suspend(){suspended=true;close(false);}
     void resume(){suspended=false;}
     /** Back (B, the system's): a page back to the start, from the start into the game. */
     void goBack(){
@@ -616,16 +653,18 @@ final class SettingsOverlay {
         // the switch and its strength side by side (wish of the project owner, 02.11.2026)
         MenuLayout.Buttons focus=pair(labelled(R.string.menu_side_focus));
         SliderCell[] strength=new SliderCell[1];
-        toggle(focus,s(R.string.menu_dof),depthOfField,on->{
-            depthOfField=on;nativeDepthOfField(on);prefs.edit().putBoolean("depth_of_field",on).apply();
-            strength[0].setEnabled(on);strength[0].setFocusable(on);
+        // Off / Dynamic / Static as an arrow cell, as every choice of more than on and off (28.11.2026)
+        selector(focus,R.string.menu_dof,new String[]{s(R.string.menu_off),s(R.string.menu_dof_dynamic),
+                s(R.string.menu_dof_static)},new int[]{DOF_OFF,DOF_DYNAMIC,DOF_STATIC},dofMode,mode->{
+            dofMode=mode;nativeDepthOfField(mode);prefs.edit().putInt("depth_of_field_mode",mode).apply();
+            boolean on=mode!=DOF_OFF;strength[0].setEnabled(on);strength[0].setFocusable(on);
         });
         strength[0]=sliderCell(focus,s(R.string.menu_dof_strength),(DOF_MAX-DOF_MIN)/DOF_STEP,(dofStrength-DOF_MIN)/DOF_STEP,
             p->(DOF_MIN+p*DOF_STEP)+" %",p->{
                 dofStrength=DOF_MIN+p*DOF_STEP;nativeDepthOfFieldStrength(dofStrength);
                 prefs.edit().putInt("depth_of_field_strength",dofStrength).apply();
             });
-        strength[0].setEnabled(depthOfField);strength[0].setFocusable(depthOfField);
+        strength[0].setEnabled(dofMode!=DOF_OFF);strength[0].setFocusable(dofMode!=DOF_OFF);
         help(R.string.menu_dof_help);
     }
     /** The game's screen's lines: the surface the menu lies over (the display's while it is not laid out yet). */

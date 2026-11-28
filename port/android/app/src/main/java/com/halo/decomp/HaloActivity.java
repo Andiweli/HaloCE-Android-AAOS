@@ -26,18 +26,17 @@ public class HaloActivity extends SDLActivity {
     private SettingsOverlay settings;
     private GraphicsDiagnostics graphicsDiagnostics;
     private final android.os.Handler settingsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-    private boolean selectHeld, selectOpened, selectTouch;
+    // SELECT (a gamepad's Back, F1, the touch controls' SELECT): a tap opens the in-game menu when it is let go,
+    // held half a second it is Halo's Back for as long as it is held (the scoreboard of a network game) - wish of
+    // the project owner, 28.11.2026, as CubeEvil4's tap; until 1.1.4 held opened the menu, a tap was Back
+    private boolean selectHeld, selectBack, selectTouch;
     private int selectDevice;
     private final java.util.Map<Integer,android.view.KeyEvent> gameKeys = new java.util.HashMap<>();
     private final java.util.Set<Integer> overlayKeys = new java.util.HashSet<>();
-    private final Runnable openSettings = () -> {
-        if (selectHeld && settings != null && getWindow().getDecorView().hasWindowFocus()) {
-            if (selectTouch || android.view.InputDevice.getDevice(selectDevice) != null) {
-                // Showing the overlay releases RetroTouch's pressed buttons.
-                selectOpened=true;
-                settings.show(!selectTouch);
-                if (!settings.isOpen()) selectOpened=false;
-            }
+    private final Runnable holdBack = () -> {
+        if (selectHeld && !selectBack && getWindow().getDecorView().hasWindowFocus()) {
+            selectBack=true;
+            HaloPort.nativeAction(9,true);
         }
     };
     void releaseGameKeys() {
@@ -67,23 +66,30 @@ public class HaloActivity extends SDLActivity {
         if (motionAim != null) motionAim.configure(enabled, sensitivity, invertPitch);
     }
     private void cancelSelect() {
-        settingsHandler.removeCallbacks(openSettings);selectHeld=false;selectOpened=false;selectTouch=false;
+        settingsHandler.removeCallbacks(holdBack);
+        // a held Back is let go, whatever ended the press
+        if (selectBack) HaloPort.nativeAction(9,false);
+        selectHeld=false;selectBack=false;selectTouch=false;
     }
     private void beginSelect(boolean touch, int device) {
         if (settings == null || settings.isOpen() || selectHeld ||
                 !getWindow().getDecorView().hasWindowFocus()) return;
-        selectHeld=true;selectOpened=false;selectTouch=touch;selectDevice=device;
-        settingsHandler.postDelayed(openSettings,500);
+        selectHeld=true;selectBack=false;selectTouch=touch;selectDevice=device;
+        settingsHandler.postDelayed(holdBack,500);
     }
     private void endSelect(boolean touch, boolean canceled) {
         if (!selectHeld || selectTouch != touch) return;
-        boolean shortPress=!selectOpened && !canceled;
+        boolean tap=!selectBack && !canceled;
+        int device=selectDevice;
         cancelSelect();
-        // Physical SELECT (or a gamepad's Back) retains its short Back action. The touch button is
-        // an overlay shortcut; cancel/release events must not navigate the game.
-        if (shortPress && !touch && !nativeMovieSkip()) {
-            HaloPort.nativeAction(9,true);HaloPort.nativeAction(9,false);
-        }
+        // a tap of a controller's SELECT skips a film as before; otherwise it opens the menu
+        if (tap && (touch || !nativeMovieSkip())) openMenu(touch,device);
+    }
+    /** The in-game menu for a tap of SELECT: only in a focused window, and for a controller's while it is there. */
+    private void openMenu(boolean touch, int device) {
+        if (settings == null || settings.isOpen() || !getWindow().getDecorView().hasWindowFocus()) return;
+        // Showing the overlay releases RetroTouch's pressed buttons.
+        if (touch || android.view.InputDevice.getDevice(device) != null) settings.show(!touch);
     }
     void touchSelect(boolean down) {
         if (down) beginSelect(true,-1); else endSelect(true,false);
@@ -253,12 +259,12 @@ public class HaloActivity extends SDLActivity {
             return true;
         }
         // The Shield controller and TV remotes have no SELECT: a gamepad's Back
-        // (KEYCODE_BACK) opens the settings the same way and keeps its short
-        // Back action. A Back that did not open the overlay closes it.
+        // (KEYCODE_BACK) does what SELECT does (a tap the menu, held Halo's Back);
+        // while the menu is open it is the menu's Back.
         boolean gamepadBack = key == android.view.KeyEvent.KEYCODE_BACK &&
             event.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD);
-        // a keyboard's F1 is SELECT, as in CubeEvil4-Android: a short press Halo's Back (F1 on Linux
-        // too), held the in-game menu, again its close
+        // a keyboard's F1 is SELECT, as in CubeEvil4-Android: a tap the in-game menu, held Halo's Back
+        // (F1 on Linux), again the menu's close
         boolean select = key == android.view.KeyEvent.KEYCODE_BUTTON_SELECT || key == android.view.KeyEvent.KEYCODE_F1;
         if (settings != null && (select || gamepadBack && (selectHeld || !settings.isOpen()))) {
             if (down && event.getRepeatCount() == 0 && !settings.isOpen()) {

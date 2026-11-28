@@ -41,6 +41,7 @@ final class HaloPort {
     // that is listed: ControllerPresence.POINTER)
     private boolean desk, deskPresent, mouseSeen;
     private int mode = -1;
+    private boolean fingerUp;
     private static final String[] IDS = {"jump", "melee", "use", "weapon", "flashlight", "grenade_type",
         "grenade", "fire", "pause", "back", "crouch", "zoom", "nav_up", "nav_down", "nav_left", "nav_right", "select"};
     private static final String[] LABELS = {"Jump / OK", "Melee / Back", "Reload / Use", "Switch weapon",
@@ -58,8 +59,13 @@ final class HaloPort {
         applyVolumes();
         touch = new RetroTouchView(activity);
         touch.setOnTouchListener((view,event) -> {
-            if (event.getActionMasked()==android.view.MotionEvent.ACTION_CANCEL) activity.cancelTouchSelect();
-            boolean handled = touch.onTouchEvent(event);
+            int action = event.getActionMasked();
+            if (action==android.view.MotionEvent.ACTION_CANCEL) activity.cancelTouchSelect();
+            // a finger let go: SELECT's release in it is a tap (the menu); a release outside a finger's lift
+            // (releaseAllInputs, the editor, a mode change) only ends the press
+            fingerUp = action==android.view.MotionEvent.ACTION_UP || action==android.view.MotionEvent.ACTION_POINTER_UP;
+            boolean handled;
+            try { handled = touch.onTouchEvent(event); } finally { fingerUp = false; }
             // Consume blank overlay touches, so SDL cannot turn them into mouse clicks.
             return touch.getMode() != RetroTouchMode.OFF || handled;
         });
@@ -101,7 +107,10 @@ final class HaloPort {
         touch.setAutoHideOnController(false);
         touch.setListener(new RetroTouchAdapter() {
             @Override public void onAction(String id, boolean down) {
-                if ("select".equals(id) && !down) { activity.touchSelect(false);return; }
+                if ("select".equals(id) && !down) {
+                    if (fingerUp) activity.touchSelect(false); else activity.cancelTouchSelect();
+                    return;
+                }
                 if (!active || overlay || touchHidden || touch.isEditing()) return;
                 if ("select".equals(id)) { activity.touchSelect(true);return; }
                 for (int i=0;i<MENU_IDS.length;i++) if(MENU_IDS[i].equals(id)) { id=MENU_ACTIONS[i];break; }

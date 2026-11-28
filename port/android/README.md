@@ -144,12 +144,15 @@ with the positions on the Xbox controller:
 | Options | start | pause menu |
 | Create | back | |
 
-Hold SELECT (Create, back) for half a second to open the in-game menu of
-the app; SELECT, Start or B on its first page close it again. A short press is the back button of the Xbox controller. Controllers
-without SELECT (the NVIDIA Shield controller, TV remotes) use their Back
-button the same way. At the main menu, B (and the back gesture of Android)
-quits the app; the back button does not, so a press of SELECT too short to
-open the settings never quits (`source/interface/ui_widget.c`).
+Press SELECT (Create, back) to open the in-game menu of the app: it
+slides up from the bottom when SELECT is let go, as CubeEvil4's; SELECT,
+Start or B on its first page close it again (it slides down). Held half a
+second, SELECT is the back button of the Xbox controller for as long as it
+is held (the scoreboard of a network game) and opens nothing. During a
+film a tap skips it. Controllers without SELECT (the NVIDIA Shield
+controller, TV remotes) use their Back button the same way. At the main
+menu, B (and the back gesture of Android) quits the app; the back button
+does not (`source/interface/ui_widget.c`).
 
 The controller gets the rumble. The back gesture of Android is the B
 button.
@@ -162,8 +165,8 @@ the game plays, the mouse is captured (Android's pointer capture, Android
 and captures it again. In the game's menus the mouse moves a pointer
 instead: a click chooses, the right button goes back, the wheel scrolls
 (`halo_ui_pointer_update` in `port/linux/src/d3d8_gl.c`). The in-game
-menu takes the mouse as any app does. F1 is SELECT: a short press Halo's
-Back, held the in-game menu, again its close. A physical keyboard with
+menu takes the mouse as any app does. F1 is SELECT: a tap the in-game
+menu, held Halo's Back, again the menu's close. A physical keyboard with
 letters or a mouse hides the touch controls, as a controller does
 (`ControllerPresence.java`); the screen's keyboard and a handheld's own
 buttons do not. The game takes every mouse the device lists, a
@@ -253,7 +256,7 @@ touch look. Below them a read-only overview of the keys
 right button or G throws a grenade, Space / Enter jump, E / R reload or
 use, Tab or the wheel switch weapons, X switches grenades, F / Backspace /
 mouse button 4 melee, left Ctrl / C crouch, Z or the middle button zoom,
-Q the flashlight, Esc the pause menu, F1 back (held: this menu), F12 frees
+Q the flashlight, Esc the pause menu, F1 this menu (held: back), F12 frees
 or captures the mouse, the arrow keys are the D-pad. The keys cannot be
 changed yet.
 
@@ -321,12 +324,15 @@ screen's refresh rate and the size the pictures are drawn at, as
 **FXAA** (off by default; CubeEvil4's shader) smooths the edges once more
 on the world and the weapon, with or without MSAA, before the HUD.
 
-**Depth of field** (off by default) is an autofocus of this port's own
+**Depth of field** (off by default; an arrow cell, Off / **Dynamic** /
+**Static**, as CubeEvil4's) is this port's own: Dynamic is an autofocus
 (`xgpu_post_process` in `d3d8_gl.c`, called by `render_window` in
 `source/render/render.c` after the world, its effects and fog, before the
 lens flares, the HUD and the menus): the distance at the crosshair is in
 focus, followed over about a third of a second; what lies behind it blurs
-more the farther it is, never what is in front. The first-person weapon,
+more the farther it is, never what is in front. Static has no autofocus:
+its focus is fixed a world unit and a half ahead (`DOF_STATIC_FOCUS`), so
+what is near stays sharp and the distance is always soft. The first-person weapon,
 which the game marks in bit 0 of the stencil, stays sharp and is not
 blurred into the world. Only with one player on the screen. A slider
 beside the switch sets its strength, 10 to 200 % (50 % by default; 100 %
@@ -403,6 +409,19 @@ signature. GitHub Actions signs each build with the key in the
 repository. If you installed a build that has a different signature, remove
 that build before you install a new build. Removing the app deletes its data
 folder: first make a copy of `maps/` and `save/`.
+
+### Changes in 1.1.5
+
+- SELECT (F1, a gamepad's Back, the touch controls' SELECT): a tap opens
+  the in-game menu, which slides up from the bottom and down again when it
+  closes, as CubeEvil4's. Held half a second, SELECT is the Xbox
+  controller's back button for as long as it is held (the scoreboard of a
+  network game); until 1.1.4 holding it opened the menu and a tap was
+  back.
+- Depth of field, as CubeEvil4's: an arrow cell, **Off** / **Dynamic** (the
+  autofocus on what the crosshair points at, as until now) > **Static**
+  (no autofocus: the near stays sharp, the distance is always soft). The
+  strength slider applies to both. An earlier "on" becomes Dynamic.
 
 ### Changes in 1.1.4
 

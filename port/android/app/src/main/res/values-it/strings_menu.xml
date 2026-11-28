@@ -73,7 +73,9 @@
     <string name="menu_msaa_help">Leviga i bordi seghettati del mondo 3D. 4× costa di più sulle GPU deboli.</string>
     <string name="menu_msaa_none">Questa GPU non offre questo antialiasing.</string>
     <string name="menu_dof">Profondità di campo</string>
-    <string name="menu_dof_help">Mette a fuoco ciò che punta il mirino e sfoca dolcemente la distanza dietro; arma, HUD e menu restano nitidi. Il cursore accanto ne regola l\'intensità (50 % predefinito). Costa un po\' di prestazioni.</string>
+    <string name="menu_dof_dynamic">Dinamica</string>
+    <string name="menu_dof_static">Statica</string>
+    <string name="menu_dof_help">Profondità di campo: Dinamica mette a fuoco ciò che indica il mirino e sfuma la distanza dietro; Statica lascia nitido ciò che è vicino e sfuma sempre la distanza. L\'arma, l\'HUD e i menu restano nitidi. Il cursore accanto regola l\'intensità (50 % predefinito). Costa un po\' di prestazioni.</string>
     <string name="menu_fxaa">FXAA</string>
     <string name="menu_fxaa_help">Attenua i bordi seghettati in un passaggio finale. Funziona con o senza MSAA; l\'immagine diventa un po\' più morbida, l\'HUD resta nitido.</string>
     <string name="menu_fps_display">Mostra gli FPS in alto a sinistra</string>
@@ -131,7 +133,7 @@
     <string name="menu_keys_flashlight">Q</string>
     <string name="menu_key_pause">Menu di pausa</string>
     <string name="menu_keys_pause">Esc</string>
-    <string name="menu_key_menu">Indietro · tenuto: questo menu</string>
+    <string name="menu_key_menu">Questo menu · tenuto: Indietro</string>
     <string name="menu_keys_menu">F1</string>
     <string name="menu_key_pointer">Liberare / catturare il mouse</string>
     <string name="menu_keys_pointer">F12</string>
