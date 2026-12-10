@@ -212,4 +212,17 @@ struct xgpu_render_target
 /* the GL texture holding a render target with this physical address, or 0 */
 struct xgpu_render_target *xgpu_render_target_find(unsigned long data);
 
+#ifdef HALO_ANDROID
+/* a frame's work that can stall it, logged when the frame takes long
+(d3d8_gl.c hitch_frame) */
+struct xgpu_hitch_stats
+{
+	unsigned long shaders, links, cached, textures, decoded, texture_bytes;
+	double shader_ms, link_ms, texture_ms;
+};
+extern struct xgpu_hitch_stats xgpu_hitch;
+/* milliseconds of a monotonic clock */
+double xgpu_hitch_clock(void);
+#endif
+
 #endif

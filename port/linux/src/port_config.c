@@ -82,6 +82,10 @@ static const struct config_setting config_settings[] =
 		"On a GPU without DXT textures (Mali), give it the DXT1 textures as ASTC,\n"
 		"which holds them nearly as they are in a quarter of the memory of the\n"
 		"32-bit texels they are otherwise decoded to; false decodes them." },
+	{ "display.shader_cache", _config_boolean, "true", "HALO_SHADER_CACHE", _environment_value, _platform_android,
+		"Keep the GPU programs the game links in shader_cache in the data root and\n"
+		"load them from there next time instead of linking them again, which can\n"
+		"stall a frame on a Mali GPU; false links each every run." },
 	{ "display.vsync", _config_boolean, "true", "HALO_NO_VSYNC", _environment_set_is_false, _platform_all,
 		"Wait for the display between frames; false draws as fast as possible." },
 	{ "display.interpolation", _config_boolean, "true", "HALO_INTERPOLATION", _environment_value, _platform_all,

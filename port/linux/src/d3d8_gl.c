@@ -35,6 +35,9 @@ Conventions carried over from the Xbox:
 #ifdef HALO_ANDROID
 #include <pthread.h>
 #include <unistd.h>
+#ifdef HALO_ANDROID
+#include "posix.h"
+#endif
 #include "halo_android_controls.h"
 #endif
 
@@ -899,14 +902,64 @@ void WINAPI D3DDevice_BlockUntilVerticalBlank(void)
 
 /* ---------- GL helpers */
 
+#ifdef HALO_ANDROID
+/* ---------- hitches (Android)
+
+A frame that takes long is logged with what it spent its time on: shaders
+compiled, programs linked or read from the disk cache, textures uploaded
+(a player's Helio G96 with a Mali-G57 froze shortly in firefights,
+10.12.2026). */
+struct xgpu_hitch_stats xgpu_hitch;
+
+static double hitch_now(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
+}
+
+double xgpu_hitch_clock(void)
+{
+	return hitch_now();
+}
+
+/* once a presented frame: log the last one if it took more than 100 ms */
+static void hitch_frame(void)
+{
+	static double last, last_log;
+	double now = hitch_now(), took = last > 0.0 ? now - last : 0.0;
+
+	if (took > 100.0 && now - last_log > 1000.0)
+	{
+		last_log = now;
+		platform_log("hitch: a frame took %.0f ms: %lu shaders compiled (%.0f ms), %lu programs linked (%.0f ms), "
+			"%lu from the shader cache, %lu textures uploaded (%.0f ms, %lu KB, %lu decoded on the CPU)",
+			took, xgpu_hitch.shaders, xgpu_hitch.shader_ms, xgpu_hitch.links, xgpu_hitch.link_ms,
+			xgpu_hitch.cached, xgpu_hitch.textures, xgpu_hitch.texture_ms, xgpu_hitch.texture_bytes / 1024,
+			xgpu_hitch.decoded);
+	}
+	last = now;
+	memset(&xgpu_hitch, 0, sizeof(xgpu_hitch));
+}
+#endif
+
 static GLuint compile_shader(GLenum type, const char *source, const char *what)
 {
 	GLuint shader = glCreateShader(type);
 	GLint status = 0;
+#ifdef HALO_ANDROID
+	double start = hitch_now();
+	extern void program_cache_source(GLuint shader, const char *source);
+#endif
 
 	glShaderSource(shader, 1, &source, NULL);
 	glCompileShader(shader);
 	glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
+#ifdef HALO_ANDROID
+	xgpu_hitch.shaders++;
+	xgpu_hitch.shader_ms += hitch_now() - start;
+#endif
 	if (!status)
 	{
 		char log[4096];
@@ -916,8 +969,193 @@ static GLuint compile_shader(GLenum type, const char *source, const char *what)
 		glDeleteShader(shader);
 		return 0;
 	}
+#ifdef HALO_ANDROID
+	program_cache_source(shader, source);
+#endif
 	return shader;
 }
+
+#ifdef HALO_ANDROID
+/* ---------- the shader program cache on disk (Android)
+
+A program is linked the first time a draw needs its pair of shaders, which
+on a Mali GPU stalls the frame (a new effect in a firefight). Each program
+linked is kept as the driver's binary (glGetProgramBinary) in
+shader_cache/ in the data root, named after its two shaders' sources and
+the GPU and driver; the next time it is read back (glProgramBinary) instead
+of linked. A binary the driver no longer takes (a driver update) is linked
+again and replaced; one whose data does not match its hash (a write cut
+short) is not given to the driver. display.shader_cache false turns it off:
+upstream keeps OpenGL ES's binaries out (not all its drivers' are to be
+trusted), and Android's own cache (EGL's blob cache) is small; the hitch
+lines (hitch_frame) say whether links are what stalls a device. */
+#define PROGRAM_CACHE_VERSION 2
+#define PROGRAM_CACHE_SHADERS 32768
+#define PROGRAM_CACHE_MAGIC 0x42505348UL /* "HSPB" */
+
+static struct
+{
+	BOOL checked, enabled;
+	unsigned long long device;
+	char directory[512];
+	unsigned long loaded, saved, refused;
+} program_cache;
+/* a cache file's start, then the binary */
+struct program_cache_header
+{
+	unsigned long magic, format, length;
+	unsigned long long data_hash;
+};
+/* the source hash of each shader object the renderer compiled (0 unknown) */
+static unsigned long long program_cache_shader_hashes[PROGRAM_CACHE_SHADERS];
+
+static unsigned long long fnv64(unsigned long long hash, const char *text)
+{
+	const unsigned char *bytes = (const unsigned char *)(text ? text : "");
+
+	while (*bytes)
+		hash = (hash ^ *bytes++) * 1099511628211ULL;
+	return hash;
+}
+
+static unsigned long long program_cache_data_hash(const void *data, unsigned long size)
+{
+	const unsigned char *bytes = data;
+	unsigned long long hash = 14695981039346656037ULL;
+
+	while (size--)
+		hash = (hash ^ *bytes++) * 1099511628211ULL;
+	return hash;
+}
+
+void program_cache_source(GLuint shader, const char *source)
+{
+	if (shader < PROGRAM_CACHE_SHADERS)
+		program_cache_shader_hashes[shader] = fnv64(14695981039346656037ULL, source) | 1;
+}
+
+static BOOL program_cache_ready(void)
+{
+	extern const char *platform_data_root(void);
+	GLint formats = 0;
+	char version[32];
+
+	if (program_cache.checked)
+		return program_cache.enabled;
+	program_cache.checked = TRUE;
+	if (!config_boolean("display.shader_cache"))
+		return FALSE;
+	glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
+	if (formats <= 0)
+	{
+		platform_log("shader cache: the driver keeps no program binaries; programs are linked each run");
+		return FALSE;
+	}
+	snprintf(version, sizeof(version), "%d", PROGRAM_CACHE_VERSION);
+	program_cache.device = fnv64(fnv64(fnv64(fnv64(14695981039346656037ULL, version),
+		(const char *)glGetString(GL_VENDOR)), (const char *)glGetString(GL_RENDERER)),
+		(const char *)glGetString(GL_VERSION));
+	snprintf(program_cache.directory, sizeof(program_cache.directory), "%s/shader_cache", platform_data_root());
+	posix_make_directory(program_cache.directory);
+	program_cache.enabled = TRUE;
+	platform_log("shader cache: %s (%d binary formats)", program_cache.directory, (int)formats);
+	return TRUE;
+}
+
+static unsigned long long program_cache_key(GLuint vertex_shader, GLuint fragment_shader)
+{
+	unsigned long long vertex, fragment;
+
+	if (vertex_shader >= PROGRAM_CACHE_SHADERS || fragment_shader >= PROGRAM_CACHE_SHADERS)
+		return 0;
+	vertex = program_cache_shader_hashes[vertex_shader];
+	fragment = program_cache_shader_hashes[fragment_shader];
+	if (!vertex || !fragment || !program_cache_ready())
+		return 0;
+	return ((program_cache.device ^ vertex) * 1099511628211ULL ^ fragment) * 1099511628211ULL | 1;
+}
+
+static void program_cache_path(unsigned long long key, char *path, size_t size)
+{
+	snprintf(path, size, "%s/%016llx.bin", program_cache.directory, key);
+}
+
+/* the program from its binary on disk; FALSE (and the file gone) when there
+is none or the driver refuses it */
+static BOOL program_cache_load(GLuint program, unsigned long long key)
+{
+	char path[600];
+	struct program_cache_header header;
+	void *binary;
+	FILE *file;
+	GLint status = 0;
+	BOOL ok = FALSE;
+
+	program_cache_path(key, path, sizeof(path));
+	if ((file = fopen(path, "rb")) == NULL)
+		return FALSE;
+	if (fread(&header, sizeof(header), 1, file) == 1 && header.magic == PROGRAM_CACHE_MAGIC &&
+		header.length > 0 && header.length < 16UL * 1024 * 1024 && (binary = malloc(header.length)) != NULL)
+	{
+		if (fread(binary, header.length, 1, file) == 1 &&
+			program_cache_data_hash(binary, header.length) == header.data_hash)
+		{
+			glProgramBinary(program, (GLenum)header.format, binary, (GLsizei)header.length);
+			glGetProgramiv(program, GL_LINK_STATUS, &status);
+			ok = status != 0;
+		}
+		free(binary);
+	}
+	fclose(file);
+	if (ok)
+		program_cache.loaded++;
+	else
+	{
+		program_cache.refused++;
+		remove(path);
+	}
+	return ok;
+}
+
+static void program_cache_save(GLuint program, unsigned long long key)
+{
+	char path[600], temporary[620];
+	struct program_cache_header header;
+	GLint length = 0;
+	GLenum format = 0;
+	void *binary;
+	FILE *file;
+
+	glGetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &length);
+	if (length <= 0 || (binary = malloc((size_t)length)) == NULL)
+		return;
+	glGetProgramBinary(program, length, &length, &format, binary);
+	if (length > 0)
+	{
+		program_cache_path(key, path, sizeof(path));
+		snprintf(temporary, sizeof(temporary), "%s.part", path);
+		if ((file = fopen(temporary, "wb")) != NULL)
+		{
+			BOOL written;
+
+			header.magic = PROGRAM_CACHE_MAGIC;
+			header.format = (unsigned long)format;
+			header.length = (unsigned long)length;
+			header.data_hash = program_cache_data_hash(binary, (unsigned long)length);
+			written = fwrite(&header, sizeof(header), 1, file) == 1 && fwrite(binary, (size_t)length, 1, file) == 1;
+			written = fclose(file) == 0 && written;
+			if (written && rename(temporary, path) == 0)
+				program_cache.saved++;
+			else
+				remove(temporary);
+		}
+	}
+	free(binary);
+	if ((program_cache.saved + program_cache.loaded) % 100 == 1)
+		platform_log("shader cache: %lu programs read, %lu linked and kept, %lu refused (relinked)",
+			program_cache.loaded, program_cache.saved, program_cache.refused);
+}
+#endif
 
 #ifndef HALO_ANDROID
 static void GLAPIENTRY gl_debug_callback(GLenum source, GLenum type, GLuint id, GLenum severity,
@@ -2457,10 +2695,33 @@ static struct program_entry *program_get(GLuint vertex_shader, GLuint fragment_s
 		return NULL;
 
 	entry->program = glCreateProgram();
-	glAttachShader(entry->program, vertex_shader);
-	glAttachShader(entry->program, fragment_shader);
-	glLinkProgram(entry->program);
-	glGetProgramiv(entry->program, GL_LINK_STATUS, &status);
+	{
+#ifdef HALO_ANDROID
+		unsigned long long key = program_cache_key(vertex_shader, fragment_shader);
+		double start = hitch_now();
+
+		if (key && program_cache_load(entry->program, key))
+		{
+			status = 1;
+			xgpu_hitch.cached++;
+		}
+		else
+		{
+			if (key)
+				glProgramParameteri(entry->program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+#endif
+			glAttachShader(entry->program, vertex_shader);
+			glAttachShader(entry->program, fragment_shader);
+			glLinkProgram(entry->program);
+			glGetProgramiv(entry->program, GL_LINK_STATUS, &status);
+#ifdef HALO_ANDROID
+			xgpu_hitch.links++;
+			xgpu_hitch.link_ms += hitch_now() - start;
+			if (status && key)
+				program_cache_save(entry->program, key);
+		}
+#endif
+	}
 	if (!status)
 	{
 		char log[4096];
@@ -4829,6 +5090,9 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	}
 	device.frame++;
 	stats.presents++;
+#ifdef HALO_ANDROID
+	hitch_frame();
+#endif
 	if (debug_settings.statistics && device.frame % 60 == 0)
 	{
 		platform_log("frame %lu: %lu draws, %lu immediate, %lu clears, %lu target changes; skipped %lu no program, %lu no target, %lu link; "

@@ -803,6 +803,9 @@ static void upload(GLuint texture, GLenum target, const struct xgpu_texture_desc
 	unsigned long *converted;
 	unsigned char *astc = NULL;
 	unsigned long face, level;
+#ifdef HALO_ANDROID
+	double hitch_start = xgpu_hitch_clock();
+#endif
 
 #ifdef HALO_ANDROID
 	decode_compressed = description->compressed && !xgpu_capabilities.s3tc;
@@ -879,6 +882,14 @@ static void upload(GLuint texture, GLenum target, const struct xgpu_texture_desc
 	free(converted);
 	free(astc);
 	texture_dump(target, description);
+#ifdef HALO_ANDROID
+	/* (the frame's hitch line, d3d8_gl.c hitch_frame) */
+	xgpu_hitch.textures++;
+	xgpu_hitch.texture_bytes += face_count * face_size;
+	if (decode_compressed)
+		xgpu_hitch.decoded++;
+	xgpu_hitch.texture_ms += xgpu_hitch_clock() - hitch_start;
+#endif
 }
 
 /* ---------- cache */
@@ -903,7 +914,15 @@ struct texture_entry
 };
 
 #define TEXTURE_BUCKET_COUNT 4096
+/* a texture unused this long is dropped (and uploaded again when it is
+drawn); on Android ten minutes at 30 frames a second, not one: uploading
+again is what stalls a Mali GPU's frame (DXT3 and DXT5 decoded on the CPU),
+and the textures are bounded by the game's texture cache anyway */
+#ifdef HALO_ANDROID
+#define TEXTURE_IDLE_FRAMES 18000
+#else
 #define TEXTURE_IDLE_FRAMES 1800
+#endif
 #define MAXIMUM_PALETTE_VARIANTS 8
 
 static struct texture_entry *texture_buckets[TEXTURE_BUCKET_COUNT];
