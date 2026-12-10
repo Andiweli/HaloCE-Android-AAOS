@@ -232,6 +232,29 @@ particles a fraction of a tick at a time, so particle_drawn holds a particle
 back until a tick's update has passed, the dt of the last update kept here. */
 static real particles_last_update_dt = 0.f;
 
+/* port (upstream adf076e79, 4f8ec94c9): a particle that is not attached to an
+object moves (and casts its collision rays) once a 30 Hz tick, as on the
+Xbox, rather than at each of the several frames drawn in a tick at 60 frames
+a second: the rays were a large part of the game thread in big fights. Each
+such particle keeps where it was at the tick before, and is drawn between the
+two by the time into the tick (particle_render_position): a tick behind, as
+the objects are drawn (render_interpolation.c). A new particle stands at its
+start until its first tick, as on the Xbox. One not drawn since the tick
+before (off the screen, behind a wall, too small to draw) moves once every
+PARTICLE_UNSEEN_TICKS ticks instead, by all the time it was owed: unseen for
+MAXIMUM_PARTICLE_UNRENDERED_FRAME_COUNT ticks it is deleted anyway.
+debug.original_particles moves them each frame, as before, and so does
+Android at 30 frames a second (no interpolation), where a frame is a tick.
+The slots are by the particle's absolute index, with its whole datum index
+to tell a reused slot; none of it is game state. */
+#define PARTICLE_UNSEEN_TICKS 4
+
+static boolean particles_each_frame;
+static boolean particles_original;
+static long particle_tick_owner[HALO_PORT_MAXIMUM_PARTICLES];
+static real_point3d particle_tick_previous[HALO_PORT_MAXIMUM_PARTICLES];
+static short particle_tick_owed[HALO_PORT_MAXIMUM_PARTICLES];
+
 static char const *particle_effect_marker_names[NUMBER_OF_PARTICLE_EFFECT_MARKERS] =
 {
 	"velocity",
@@ -256,7 +279,14 @@ void particles_initialize(
 void particles_initialize_for_new_map(
 	void)
 {
+	extern int config_boolean(const char *name);
+	long slot;
+
 	data_make_valid(particle_data);
+	particles_original = config_boolean("debug.original_particles") != 0;
+	particles_each_frame = particles_original;
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_PARTICLES; slot++)
+		particle_tick_owner[slot] = NONE;
 
 	return;
 }
@@ -1061,6 +1091,17 @@ void particles_update(
 	profile_enter(particles_update_section);
 
 	particles_last_update_dt = dt;
+	/* port (Android): once a tick only with the 60 FPS interpolation; at 30
+	frames a second a frame is a tick, and the particles move each frame */
+	particles_each_frame = particles_original;
+#ifdef HALO_ANDROID
+	{
+		extern int halo_interpolation_enabled(void);
+
+		if (!halo_interpolation_enabled())
+			particles_each_frame = TRUE;
+	}
+#endif
 
 	{
 		long tick;
@@ -1106,12 +1147,74 @@ void particles_update(
 			else
 			{
 				if (particle_update_frame_time(particle_index, dt))
-					particle_update_physics(particle_index, dt);
+				{
+					long slot = particle_index & 0xFFFF;
+
+					if (particles_each_frame || particle->object_index != NONE ||
+						slot >= HALO_PORT_MAXIMUM_PARTICLES)
+					{
+						particle_update_physics(particle_index, dt);
+					}
+					/* (port: moved once a tick, the time of the ticks passed;
+					drawn between the two ticks' positions) */
+					else if (particles_update_ticks > 0)
+					{
+						/* (drawn since the tick before this frame's: the frame index
+						drawn at that tick, particles_tick_frame_indices, past the
+						ticks this frame has recorded) */
+						long seen_since = particles_tick_frame_indices[
+							(particles_tick_frame_head + NUMBEROF(particles_tick_frame_indices) -
+								MIN(particles_update_ticks, (long)NUMBEROF(particles_tick_frame_indices) - 1)) %
+							NUMBEROF(particles_tick_frame_indices)];
+						long ticks = particles_update_ticks;
+
+						if (particle_tick_owner[slot] == particle_index)
+							ticks += particle_tick_owed[slot];
+						if (particle_tick_owner[slot] == particle_index &&
+							particle->last_rendered_frame_index < seen_since &&
+							ticks < PARTICLE_UNSEEN_TICKS)
+						{
+							particle_tick_owed[slot] = (short)ticks;
+						}
+						else
+						{
+							particle_tick_previous[slot] = particle->position;
+							particle_tick_owner[slot] = particle_index;
+							particle_tick_owed[slot] = 0;
+							particle_update_physics(particle_index, (real)ticks / (real)TICKS_PER_SECOND);
+						}
+					}
+				}
 			}
 		}
 	}
 
 	profile_exit(particles_update_section);
+
+	return;
+}
+
+/* port: where a particle not attached to an object is drawn: between the
+positions of its last two ticks, by the time into the tick (particles_update) */
+void particle_render_position(
+	long particle_index,
+	real_point3d *position)
+{
+	struct particle_datum *particle = particle_get(particle_index);
+	long slot = particle_index & 0xFFFF;
+
+	*position = particle->position;
+	if (!particles_each_frame && slot < HALO_PORT_MAXIMUM_PARTICLES &&
+		particle_tick_owner[slot] == particle_index &&
+		!TEST_FLAG(particle->flags, _particle_datum_at_rest_bit))
+	{
+		real_point3d const *previous = &particle_tick_previous[slot];
+		real t = PIN(particles_leftover_ticks, 0.0f, 1.0f);
+
+		position->x = previous->x + (particle->position.x - previous->x) * t;
+		position->y = previous->y + (particle->position.y - previous->y) * t;
+		position->z = previous->z + (particle->position.z - previous->z) * t;
+	}
 
 	return;
 }

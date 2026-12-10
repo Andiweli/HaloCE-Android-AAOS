@@ -202,7 +202,9 @@ static game_state_after_load_proc after_load_procs[] =
 	game_state_set_revert_time,
 	player_control_fix_for_loaded_game_state,
 	director_initialize_for_saved_game,
-	scripted_hud_messages_clear
+	scripted_hud_messages_clear,
+	/* port: a cinematic's skip goes back to the checkpoint gone back to */
+	cinematic_port_checkpoint
 };
 
 /* ---------- public code */
@@ -301,6 +303,9 @@ void game_state_save(
 
 	main_stop_time();
 	game_state_globals.saved_game_valid = (game_state_write_to_file()!=FALSE);
+	/* port: (the checkpoint a cinematic's skip goes back to) */
+	if (game_state_globals.saved_game_valid)
+		cinematic_port_checkpoint();
 	main_start_time();
 
 	return;
