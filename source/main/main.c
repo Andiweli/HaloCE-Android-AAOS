@@ -1429,6 +1429,9 @@ static void main_new_map(
 	if (game_load(options))
 	{
 		game_initialize_for_new_map();
+#ifdef HALO_ANDROID
+		halo_shader_map_loaded(options->map_name);
+#endif
 	}
 	else
 	{

@@ -1155,6 +1155,192 @@ static void program_cache_save(GLuint program, unsigned long long key)
 		platform_log("shader cache: %lu programs read, %lu linked and kept, %lu refused (relinked)",
 			program_cache.loaded, program_cache.saved, program_cache.refused);
 }
+
+/* ---------- shaders warmed up as a level loads (Android)
+
+The renderer's shaders come from the NVIDIA state of a draw, so which ones a
+level needs is known only once it draws. Each shader compiled for a draw is
+kept by its source in shader_cache/sources/, and each program a level links
+is noted (its two shaders' source hashes) in shader_cache/levels/, one file
+per level, added to as the level is played. As a level loads
+(halo_shader_map_loaded) the programs it used before are compiled and
+linked, read from the program cache where they are, so a firefight no
+longer stops for them. Shaders with the same source are one shader object
+(shader_shared), so the draws find what the warm-up made. display.shader_cache
+false turns this off too. */
+#define SHARED_SHADER_BUCKETS 1024
+#define SHADER_WARM_PAIRS 4096
+
+struct shared_shader
+{
+	struct shared_shader *next;
+	unsigned long long hash;
+	GLenum type;
+	GLuint shader;
+};
+
+static struct shared_shader *shared_shader_buckets[SHARED_SHADER_BUCKETS];
+static struct
+{
+	BOOL directories;
+	/* the current level's list of programs; empty: none */
+	char list[640];
+	unsigned long long pairs[SHADER_WARM_PAIRS][2];
+	unsigned long count;
+} shader_warm;
+
+static BOOL shader_warm_ready(void)
+{
+	if (!program_cache_ready())
+		return FALSE;
+	if (!shader_warm.directories)
+	{
+		char path[600];
+
+		snprintf(path, sizeof(path), "%s/sources", program_cache.directory);
+		posix_make_directory(path);
+		snprintf(path, sizeof(path), "%s/levels", program_cache.directory);
+		posix_make_directory(path);
+		shader_warm.directories = TRUE;
+	}
+	return TRUE;
+}
+
+static void shader_source_path(GLenum type, unsigned long long hash, char *path, size_t size)
+{
+	snprintf(path, size, "%s/sources/%016llx.%s", program_cache.directory, hash,
+		type == GL_VERTEX_SHADER ? "vs" : "fs");
+}
+
+static void shader_source_save(GLenum type, unsigned long long hash, const char *source)
+{
+	char path[640], temporary[660];
+	size_t length = strlen(source);
+	FILE *file;
+	BOOL written;
+
+	shader_source_path(type, hash, path, sizeof(path));
+	if ((file = fopen(path, "rb")) != NULL)
+	{
+		fclose(file);
+		return;
+	}
+	snprintf(temporary, sizeof(temporary), "%s.part", path);
+	if ((file = fopen(temporary, "wb")) == NULL)
+		return;
+	written = fwrite(source, 1, length, file) == length;
+	written = fclose(file) == 0 && written;
+	if (!written || rename(temporary, path) != 0)
+		remove(temporary);
+}
+
+/* a kept source, NULL when there is none or it does not match its hash */
+static char *shader_source_load(GLenum type, unsigned long long hash)
+{
+	char path[640];
+	char *source = NULL;
+	long length;
+	FILE *file;
+
+	shader_source_path(type, hash, path, sizeof(path));
+	if ((file = fopen(path, "rb")) == NULL)
+		return NULL;
+	if (fseek(file, 0, SEEK_END) == 0 && (length = ftell(file)) > 0 && length < 1024L * 1024 &&
+		fseek(file, 0, SEEK_SET) == 0 && (source = malloc((size_t)length + 1)) != NULL)
+	{
+		BOOL ok = fread(source, (size_t)length, 1, file) == 1;
+
+		source[length] = 0;
+		if (!ok || (fnv64(14695981039346656037ULL, source) | 1) != hash)
+		{
+			free(source);
+			source = NULL;
+		}
+	}
+	fclose(file);
+	return source;
+}
+
+/* the shader compiled from source, one object for each source (the
+renderer's draw shaders only: they are never deleted) */
+static GLuint shader_shared(GLenum type, const char *source, const char *what)
+{
+	unsigned long long hash = fnv64(14695981039346656037ULL, source) | 1;
+	struct shared_shader **bucket = &shared_shader_buckets[hash % SHARED_SHADER_BUCKETS];
+	struct shared_shader *entry;
+	GLuint shader;
+
+	for (entry = *bucket; entry; entry = entry->next)
+	{
+		if (entry->hash == hash && entry->type == type)
+			return entry->shader;
+	}
+	shader = compile_shader(type, source, what);
+	if (!shader)
+		return 0;
+	if ((entry = calloc(1, sizeof(*entry))) != NULL)
+	{
+		entry->hash = hash;
+		entry->type = type;
+		entry->shader = shader;
+		entry->next = *bucket;
+		*bucket = entry;
+	}
+	if (shader_warm_ready())
+		shader_source_save(type, hash, source);
+	return shader;
+}
+
+static BOOL shader_warm_known(unsigned long long vertex, unsigned long long fragment)
+{
+	unsigned long index;
+
+	for (index = 0; index < shader_warm.count; index++)
+	{
+		if (shader_warm.pairs[index][0] == vertex && shader_warm.pairs[index][1] == fragment)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* a program the current level linked, added to its list */
+static void shader_warm_note(unsigned long long vertex, unsigned long long fragment)
+{
+	FILE *file;
+
+	if (!shader_warm.list[0] || !vertex || !fragment || shader_warm.count >= SHADER_WARM_PAIRS ||
+		shader_warm_known(vertex, fragment))
+		return;
+	shader_warm.pairs[shader_warm.count][0] = vertex;
+	shader_warm.pairs[shader_warm.count][1] = fragment;
+	shader_warm.count++;
+	if ((file = fopen(shader_warm.list, "a")) != NULL)
+	{
+		fprintf(file, "%016llx %016llx\n", vertex, fragment);
+		fclose(file);
+	}
+}
+
+/* the shader with this source hash, compiled from its kept source */
+static GLuint shader_warm_shader(GLenum type, unsigned long long hash)
+{
+	struct shared_shader *entry;
+	char *source;
+	GLuint shader;
+
+	for (entry = shared_shader_buckets[hash % SHARED_SHADER_BUCKETS]; entry; entry = entry->next)
+	{
+		if (entry->hash == hash && entry->type == type)
+			return entry->shader;
+	}
+	if ((source = shader_source_load(type, hash)) == NULL)
+		return 0;
+	shader = shader_shared(type, source, "warmed up");
+	free(source);
+	return shader;
+}
+#else
+#define shader_shared(type, source, what) compile_shader(type, source, what)
 #endif
 
 #ifndef HALO_ANDROID
@@ -2574,7 +2760,7 @@ static GLuint vertex_shader_get(struct vertex_shader_object *program, BOOL immed
 			{
 				char *source = nv2a_cpu_vertex_glsl();
 				android_cpu_vertex_shader_attempted = TRUE;
-				android_cpu_vertex_shader = compile_shader(GL_VERTEX_SHADER, source, "CPU skeletal passthrough");
+				android_cpu_vertex_shader = shader_shared(GL_VERTEX_SHADER, source, "CPU skeletal passthrough");
 				free(source);
 				if (!android_cpu_vertex_shader)
 					platform_log("NVIDIA CPU skeletal passthrough unavailable; retaining original GPU shaders");
@@ -2593,7 +2779,7 @@ static GLuint vertex_shader_get(struct vertex_shader_object *program, BOOL immed
 		char *source = nv2a_vertex_shader_to_glsl(program->instructions, program->instruction_count,
 			immediate ? 0 : device.vertex_shader->packed_mask);
 
-		program->shader[variant] = compile_shader(GL_VERTEX_SHADER, source, "vertex");
+		program->shader[variant] = shader_shared(GL_VERTEX_SHADER, source, "vertex");
 		if (debug_settings.dump_shaders)
 		{
 			char path[512];
@@ -2644,7 +2830,7 @@ static GLuint fragment_shader_get(const struct nv2a_pixel_shader_key *key)
 	entry->hash = hash;
 	entry->key = *key;
 	source = nv2a_pixel_shader_to_glsl(key);
-	entry->shader = compile_shader(GL_FRAGMENT_SHADER, source, "pixel");
+	entry->shader = shader_shared(GL_FRAGMENT_SHADER, source, "pixel");
 	if (debug_settings.dump_shaders)
 	{
 		char path[512];
@@ -2720,6 +2906,8 @@ static struct program_entry *program_get(GLuint vertex_shader, GLuint fragment_s
 			if (status && key)
 				program_cache_save(entry->program, key);
 		}
+		if (status && key)
+			shader_warm_note(program_cache_shader_hashes[vertex_shader], program_cache_shader_hashes[fragment_shader]);
 #endif
 	}
 	if (!status)
@@ -2786,6 +2974,63 @@ static struct program_entry *program_get(GLuint vertex_shader, GLuint fragment_s
 	last = entry;
 	return entry;
 }
+
+#ifdef HALO_ANDROID
+/* a level was loaded (main_new_map): the programs it linked before are made
+now, and the ones it links from here on are noted in its list */
+void halo_shader_map_loaded(const char *map_name)
+{
+	char name[128];
+	unsigned long long vertex, fragment;
+	unsigned long index, ready = 0, missing = 0, loaded, links;
+	double start;
+	FILE *file;
+
+	shader_warm.list[0] = 0;
+	shader_warm.count = 0;
+	if (!device.created || !map_name || !*map_name || !shader_warm_ready())
+		return;
+	for (index = 0; map_name[index] && index + 1 < sizeof(name); index++)
+	{
+		char c = map_name[index];
+
+		name[index] = ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') ? c : '_';
+	}
+	name[index] = 0;
+	snprintf(shader_warm.list, sizeof(shader_warm.list), "%s/levels/%s.txt", program_cache.directory, name);
+	if ((file = fopen(shader_warm.list, "r")) == NULL)
+	{
+		platform_log("shader warm-up: %s has no list yet; the programs it links are noted from now on", map_name);
+		return;
+	}
+	while (shader_warm.count < SHADER_WARM_PAIRS && fscanf(file, "%llx %llx", &vertex, &fragment) == 2)
+	{
+		if (vertex && fragment && !shader_warm_known(vertex, fragment))
+		{
+			shader_warm.pairs[shader_warm.count][0] = vertex;
+			shader_warm.pairs[shader_warm.count][1] = fragment;
+			shader_warm.count++;
+		}
+	}
+	fclose(file);
+
+	start = hitch_now();
+	loaded = program_cache.loaded;
+	links = xgpu_hitch.links;
+	for (index = 0; index < shader_warm.count; index++)
+	{
+		GLuint vertex_shader = shader_warm_shader(GL_VERTEX_SHADER, shader_warm.pairs[index][0]);
+		GLuint fragment_shader = shader_warm_shader(GL_FRAGMENT_SHADER, shader_warm.pairs[index][1]);
+
+		if (vertex_shader && fragment_shader && program_get(vertex_shader, fragment_shader))
+			ready++;
+		else
+			missing++;
+	}
+	platform_log("shader warm-up: %s: %lu programs ready in %.0f ms (%lu from the shader cache, %lu linked), %lu missing",
+		map_name, ready, hitch_now() - start, program_cache.loaded - loaded, xgpu_hitch.links - links, missing);
+}
+#endif
 
 /* ---------- per-draw state */
 

@@ -26,6 +26,9 @@ union real_point3d;
 int halo_interpolation_enabled(void);
 #ifdef HALO_ANDROID
 int halo_interpolation_update(void);
+/* a level was loaded: its shader programs are made before play starts
+(port/linux/src/d3d8_gl.c) */
+void halo_shader_map_loaded(const char *map_name);
 #endif
 float game_time_get_tick_fraction(void);
 void render_interpolation_tick(void);
