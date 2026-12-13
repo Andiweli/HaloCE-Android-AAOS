@@ -629,6 +629,11 @@ functions of OpenGL ES 3.2 if they are available:
   never waits for the GPU. Up to 1.1.7 each read waited, and firefights fell
   to 15 frames a second on a Mali-G615. `display.lens_flare_wait = true`
   brings back the wait.
+- The game refreshes the rumble motors every frame while they run. SDL's
+  `hapticRumble` (staged by `tools/android_studio_stage.py`) hands each
+  device's newest request to a rumble thread of its own: a vibrator that
+  answered slowly (an Anbernic RG477V on GammaOS) held up the game's thread
+  and dropped firefights to 15 frames a second.
 - A frame of more than 50 ms is logged (at most once a second) with where
   its time went: waiting for the display, the game before its first draw,
   drawing (draws, clears, target changes, copies, flushes), presenting (the

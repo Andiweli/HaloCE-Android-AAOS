@@ -111,8 +111,50 @@ public class SDLControllerManager
     /**
      * This method is called by SDL using JNI.
      */
+    // Halo: rumble on a thread of its own: the game refreshes the motors every frame,
+    // and a vibrator that answers slowly (an Anbernic RG477V on GammaOS) held
+    // up the game's thread for each (15 frames a second in firefights). Each
+    // device's newest request waits here for the rumble thread.
+    private static final java.util.HashMap<Integer, float[]> sRumblePending = new java.util.HashMap<>();
+    private static android.os.Handler sRumbleHandler;
+
+    private static android.os.Handler rumbleHandler() {
+        synchronized (sRumblePending) {
+            if (sRumbleHandler == null) {
+                android.os.HandlerThread thread = new android.os.HandlerThread("SDLRumble");
+                thread.start();
+                sRumbleHandler = new android.os.Handler(thread.getLooper());
+            }
+            return sRumbleHandler;
+        }
+    }
+
     static void hapticRumble(int device_id, float low_frequency_intensity, float high_frequency_intensity, int length) {
-        mHapticHandler.rumble(device_id, low_frequency_intensity, high_frequency_intensity, length);
+        final int device = device_id;
+        synchronized (sRumblePending) {
+            boolean waiting = sRumblePending.containsKey(device);
+            sRumblePending.put(device, new float[] { low_frequency_intensity, high_frequency_intensity, length });
+            if (waiting) {
+                return;
+            }
+        }
+        rumbleHandler().post(new Runnable() {
+            @Override
+            public void run() {
+                float[] request;
+                synchronized (sRumblePending) {
+                    request = sRumblePending.remove(device);
+                }
+                if (request == null) {
+                    return;
+                }
+                try {
+                    mHapticHandler.rumble(device, request[0], request[1], (int) request[2]);
+                } catch (Exception e) {
+                    Log.w(TAG, "rumble failed: " + e);
+                }
+            }
+        });
     }
 
     /**
@@ -120,7 +162,20 @@ public class SDLControllerManager
      */
     static void hapticStop(int device_id)
     {
-        mHapticHandler.stop(device_id);
+        final int device = device_id;
+        synchronized (sRumblePending) {
+            sRumblePending.remove(device);
+        }
+        rumbleHandler().post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    mHapticHandler.stop(device);
+                } catch (Exception e) {
+                    Log.w(TAG, "rumble stop failed: " + e);
+                }
+            }
+        });
     }
 
     // Check if a given device is considered a possible SDL joystick
