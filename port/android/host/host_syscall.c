@@ -116,7 +116,10 @@ Ordinary guest output keeps its original Logcat-only path. */
 			if (forward)
 				host_logf(priority, "%s", stream->line);
 			else
+			{
 				__android_log_write(priority, "halo", stream->line);
+				host_log_file_write(priority, stream->line);
+			}
 			stream->length = 0;
 			if (c == '\n')
 				continue;

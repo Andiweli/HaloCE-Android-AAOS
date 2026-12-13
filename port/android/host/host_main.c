@@ -35,6 +35,7 @@ that runs here.
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/system_properties.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -77,6 +78,76 @@ static void diagnostic_write(int priority, const char *text)
     errno = saved_errno;
 }
 
+/* ---------- the log file
+
+What the game logs to Logcat (tag "halo") also goes to halo_log.txt in the
+data root, next to debug.txt, and the run before's is kept as
+halo_log_previous.txt, so that a player without a computer and adb can send
+it (12.2026). Lines from before the data root is known are not in it; the
+gamepad's axis and button lines are left out, and a run writes at most 8 MB. */
+#define LOG_FILE_LIMIT (8L * 1024 * 1024)
+
+static FILE *log_file;
+static long log_file_size;
+static pthread_mutex_t log_file_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void log_file_open(const char *root)
+{
+    char path[640], previous[640], manufacturer[PROP_VALUE_MAX] = "", model[PROP_VALUE_MAX] = "",
+        soc[PROP_VALUE_MAX] = "", platform[PROP_VALUE_MAX] = "", release[PROP_VALUE_MAX] = "";
+    time_t now = time(NULL);
+    struct tm local;
+    FILE *file;
+
+    snprintf(path, sizeof(path), "%s/halo_log.txt", root);
+    snprintf(previous, sizeof(previous), "%s/halo_log_previous.txt", root);
+    rename(path, previous);
+    if ((file = fopen(path, "w")) == NULL)
+        return;
+    setvbuf(file, NULL, _IOLBF, 4096);
+    __system_property_get("ro.product.manufacturer", manufacturer);
+    __system_property_get("ro.product.model", model);
+    __system_property_get("ro.soc.model", soc);
+    __system_property_get("ro.board.platform", platform);
+    __system_property_get("ro.build.version.release", release);
+    localtime_r(&now, &local);
+    fprintf(file, "Halo for Android log, %04d-%02d-%02d %02d:%02d:%02d
+Device: %s %s (%s%s%s), Android %s
+
+",
+        local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec,
+        manufacturer, model, soc, soc[0] && platform[0] ? ", " : "", platform, release);
+    pthread_mutex_lock(&log_file_mutex);
+    log_file = file;
+    log_file_size = ftell(file);
+    pthread_mutex_unlock(&log_file_mutex);
+}
+
+void host_log_file_write(int priority, const char *text)
+{
+    struct timespec now;
+    struct tm local;
+    int written;
+
+    if (!log_file || !text)
+        return;
+    if (!strncmp(text, "gamepad ", 8) && strstr(text, ": joystick "))
+        return;
+    clock_gettime(CLOCK_REALTIME, &now);
+    localtime_r(&now.tv_sec, &local);
+    pthread_mutex_lock(&log_file_mutex);
+    if (log_file && log_file_size < LOG_FILE_LIMIT)
+    {
+        written = fprintf(log_file, "%02d:%02d:%02d.%03ld %c %s\n", local.tm_hour, local.tm_min, local.tm_sec,
+            now.tv_nsec / 1000000L, priority >= ANDROID_LOG_ERROR ? 'E' : priority >= ANDROID_LOG_WARN ? 'W' : 'I', text);
+        if (written > 0)
+            log_file_size += written;
+        if (log_file_size >= LOG_FILE_LIMIT)
+            fputs("(the log is full: 8 MB a run)\n", log_file);
+    }
+    pthread_mutex_unlock(&log_file_mutex);
+}
+
 void host_logf(int priority, const char *format, ...)
 {
     char text[4096];
@@ -86,12 +157,14 @@ void host_logf(int priority, const char *format, ...)
     va_end(arguments);
     __android_log_write(priority, "halo", text);
     diagnostic_write(priority, text);
+    host_log_file_write(priority, text);
 }
 
 void host_log(int priority, const char *text)
 {
     __android_log_write(priority, "halo", text);
     diagnostic_write(priority, text);
+    host_log_file_write(priority, text);
 }
 
 void host_fatal(const char *format, ...)
@@ -350,6 +423,7 @@ static void *game_main(void *unused)
 		host_fatal("Android storage is unavailable: %s", SDL_GetError());
 	snprintf(data_root, sizeof(data_root), "%s", external);
 	snprintf(save_root, sizeof(save_root), "%s/save", external);
+	log_file_open(data_root);
 	/* readable by adb (the shell user), for managing saves */
 	mkdir(save_root, 0775);
 	share_save_tree(save_root);

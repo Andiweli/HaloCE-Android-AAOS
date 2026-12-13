@@ -18,6 +18,8 @@ port/android/include/halo_android_abi.h for the guest contract.
 /* ---------- logging (logcat tag "halo") */
 
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
+/* a line into halo_log.txt in the data root (host_main.c), as Logcat gets it */
+void host_log_file_write(int priority, const char *text);
 #define HOST_LOG_INFO 4
 #define HOST_LOG_WARN 5
 #define HOST_LOG_ERROR 6

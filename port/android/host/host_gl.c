@@ -81,6 +81,29 @@ uint32_t host_gl_read_buffer_word(uint32_t buffer, uint32_t offset)
 	return value;
 }
 
+/* count words of a buffer object with one mapping (the deferred visibility
+counters of d3d8_gl.c, read once the GPU has finished the frame that wrote
+them, so the mapping does not wait) */
+void host_gl_read_buffer_words(uint32_t buffer, uint32_t offset, uint32_t count, uint32_t *words)
+{
+	GLint previous = 0;
+	const void *mapping;
+
+	if (!count)
+		return;
+	memset(words, 0, count * sizeof(*words));
+	glGetIntegerv(GL_ATOMIC_COUNTER_BUFFER_BINDING, &previous);
+	glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, buffer);
+	glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+	mapping = glMapBufferRange(GL_ATOMIC_COUNTER_BUFFER, offset, count * sizeof(*words), GL_MAP_READ_BIT);
+	if (mapping)
+	{
+		memcpy(words, mapping, count * sizeof(*words));
+		glUnmapBuffer(GL_ATOMIC_COUNTER_BUFFER);
+	}
+	glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, (GLuint)previous);
+}
+
 /* The renderer streams each frame's vertices and indices into the next of
 a ring of buffers (d3d8_gl.c). A fence marks the end of each frame's work,
 and a buffer is written again only once the GPU has passed the fence of the

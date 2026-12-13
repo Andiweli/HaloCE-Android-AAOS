@@ -116,6 +116,7 @@ To install the data from a computer:
 | --- | --- |
 | Saved games (`z:\` and `u:\`) | `save` |
 | Log | `debug.txt` |
+| Log of the port (what Logcat shows) | `halo_log.txt`, the run before `halo_log_previous.txt` |
 | Settings | `config.toml` |
 
 To make a copy of the saved games, enter
@@ -621,6 +622,15 @@ functions of OpenGL ES 3.2 if they are available:
   minus two).
 - On NVIDIA, the visibility tests do not wait for the GPU. The game reads the
   last finished result. Waiting halved the frame rate in large fights.
+- On the other GPUs with OpenGL ES 3.1 (Mali, Adreno), each frame's
+  visibility tests count into that frame's own buffer and queries. They are
+  read when the GPU has finished the frame, which the stream buffer ring
+  waits for anyway, so the results come one or two frames late and the game
+  never waits for the GPU. Up to 1.1.7 each read waited, and firefights fell
+  to 15 frames a second on a Mali-G615. `display.lens_flare_wait = true`
+  brings back the wait.
+- A frame rate under 25 a second is logged every ten seconds with the
+  visibility tests a frame and the time spent reading them.
 
 ### Calling conventions
 
@@ -664,6 +674,9 @@ assembly of the port is necessary:
 
 - Enter `adb logcat -s halo` to see the log of the port and the errors of
   the game. `files/debug.txt` is the log of the game.
+- Without a computer: `files/halo_log.txt` has the same lines as Logcat
+  (without the gamepad's axis and button lines, at most 8 MB a run), and
+  `files/halo_log_previous.txt` those of the run before.
 - If the guest code stops, the log shows the registers and the frame chain.
   To find the functions, enter
   `llvm-symbolizer --obj=build/android/halo_guest.elf <address>`.

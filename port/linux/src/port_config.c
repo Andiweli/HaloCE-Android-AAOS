@@ -86,6 +86,11 @@ static const struct config_setting config_settings[] =
 		"Keep the GPU programs the game links in shader_cache in the data root and\n"
 		"load them from there next time instead of linking them again, which can\n"
 		"stall a frame on a Mali GPU; false links each every run." },
+	{ "display.lens_flare_wait", _config_boolean, "false", "HALO_LENS_FLARE_WAIT", _environment_value, _platform_android,
+		"Read each lens flare's visibility test as soon as the game asks, waiting\n"
+		"for the GPU to finish the frame so far (as up to 1.1.7), which can halve\n"
+		"the frame rate in firefights on a Mali GPU; false reads each frame's tests\n"
+		"once the GPU has finished that frame, a frame or two later." },
 	{ "display.vsync", _config_boolean, "true", "HALO_NO_VSYNC", _environment_set_is_false, _platform_all,
 		"Wait for the display between frames; false draws as fast as possible." },
 	{ "display.interpolation", _config_boolean, "true", "HALO_INTERPOLATION", _environment_value, _platform_all,

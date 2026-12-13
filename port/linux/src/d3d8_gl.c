@@ -404,6 +404,9 @@ vertices. */
 #ifdef HALO_ANDROID
 #define VISIBILITY_QUERY GL_ANY_SAMPLES_PASSED
 #define VISIBILITY_ALL_SAMPLES 1000000
+/* the most visibility tests a frame read the deferred way (a firefight's
+flares are some tens) */
+#define VISIBILITY_DEFERRED_TESTS 1024
 #else
 #define VISIBILITY_QUERY GL_SAMPLES_PASSED
 #endif
@@ -480,6 +483,21 @@ struct gl_device
 	unsigned long counter_of_slot[VISIBILITY_TEST_SLOTS];
 	/* the active test counts samples (not when NVIDIA reads without waiting) */
 	BOOL counter_test;
+	/* deferred visibility (display.lens_flare_wait false, ES 3.1 other than
+	NVIDIA): each frame's tests count into the frame's own counter buffer and
+	queries, by stream ring slot, and are read once present() has waited for
+	the GPU to finish that frame (host_gl_wait_frame), so the game never waits
+	for the GPU; up to 1.1.7 each read waited for the frame so far, which on
+	a Mali GPU halved the frame rate in firefights (Dimensity 8300, 12.2026) */
+	BOOL visibility_deferred;
+	GLuint deferred_counters[STREAM_BUFFER_RING];
+	GLuint deferred_queries[STREAM_BUFFER_RING][VISIBILITY_DEFERRED_TESTS];
+	/* each test's result slot and the game's pixel area (query_area) */
+	DWORD deferred_slot[STREAM_BUFFER_RING][VISIBILITY_DEFERRED_TESTS];
+	float deferred_area[STREAM_BUFFER_RING][VISIBILITY_DEFERRED_TESTS];
+	unsigned long deferred_count[STREAM_BUFFER_RING];
+	/* the active test's number in its frame; VISIBILITY_DEFERRED_TESTS: none */
+	unsigned long deferred_active;
 #else
 	/* each test's latest result, which the GPU writes (as a query buffer)
 	when the test's draws are done: the game waits for results at the start
@@ -910,6 +928,10 @@ compiled, programs linked or read from the disk cache, textures uploaded
 (a player's Helio G96 with a Mali-G57 froze shortly in firefights,
 10.12.2026). */
 struct xgpu_hitch_stats xgpu_hitch;
+/* this frame's visibility tests (lens flares) and the time spent reading
+them, for the frame rate line (hitch_frame) */
+static unsigned long visibility_frame_tests;
+static double visibility_frame_ms;
 
 static double hitch_now(void)
 {
@@ -924,11 +946,47 @@ double xgpu_hitch_clock(void)
 	return hitch_now();
 }
 
-/* once a presented frame: log the last one if it took more than 100 ms */
+/* once a presented frame: log the last one if it took more than 100 ms,
+and every ten seconds the frame rate when it was under 25 a second, with
+the lens flare tests read (a frame of 66 ms is no hitch, and 15 frames a
+second in firefights were reported from a Dimensity 8300, 12.2026) */
 static void hitch_frame(void)
 {
-	static double last, last_log;
+	static double last, last_log, window_start, window_slowest, window_visibility_ms;
+	static unsigned long window_frames, window_tests;
 	double now = hitch_now(), took = last > 0.0 ? now - last : 0.0;
+
+	if (took > 1000.0 || window_start <= 0.0)
+	{
+		/* a pause (the menu, the app in the background) starts over */
+		window_start = now;
+		window_frames = window_tests = 0;
+		window_slowest = window_visibility_ms = 0.0;
+	}
+	else
+	{
+		window_frames++;
+		window_tests += visibility_frame_tests;
+		window_visibility_ms += visibility_frame_ms;
+		if (took > window_slowest)
+			window_slowest = took;
+		if (now - window_start >= 10000.0)
+		{
+			double rate = window_frames * 1000.0 / (now - window_start);
+
+			if (rate < 25.0)
+				platform_log("frame rate: %.1f a second over the last %.0f s (slowest frame %.0f ms); "
+					"%.1f lens flare tests a frame, %.2f ms a frame reading them (%s)",
+					rate, (now - window_start) / 1000.0, window_slowest,
+					(double)window_tests / window_frames, window_visibility_ms / window_frames,
+					device.visibility_deferred ? "once the GPU is done" : "waiting for the GPU");
+			window_start = now;
+			window_frames = window_tests = 0;
+			window_slowest = window_visibility_ms = 0.0;
+		}
+	}
+	visibility_frame_tests = 0;
+	visibility_frame_ms = 0.0;
 
 	if (took > 100.0 && now - last_log > 1000.0)
 	{
@@ -1849,6 +1907,26 @@ static void gl_initialize(void)
 		glBufferData(GL_ATOMIC_COUNTER_BUFFER, VISIBILITY_TEST_SLOTS * sizeof(GLuint), NULL, GL_DYNAMIC_DRAW);
 		glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, 0);
 	}
+	device.deferred_active = VISIBILITY_DEFERRED_TESTS;
+	if (xgpu_capabilities.atomic_counters && !android_cpu_skeletal_vertices && !config_boolean("display.lens_flare_wait"))
+	{
+		int ring;
+
+		glGenBuffers(STREAM_BUFFER_RING, device.deferred_counters);
+		for (ring = 0; ring < STREAM_BUFFER_RING; ring++)
+		{
+			glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, device.deferred_counters[ring]);
+			glBufferData(GL_ATOMIC_COUNTER_BUFFER, VISIBILITY_DEFERRED_TESTS * sizeof(GLuint), NULL, GL_DYNAMIC_DRAW);
+			glGenQueries(VISIBILITY_DEFERRED_TESTS, device.deferred_queries[ring]);
+		}
+		glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, 0);
+		device.visibility_deferred = TRUE;
+	}
+	platform_log("lens flares: %s", device.visibility_deferred ?
+		"visibility read once the GPU has finished the frame (display.lens_flare_wait true waits as up to 1.1.7)" :
+		android_cpu_skeletal_vertices ? "visibility read without waiting (NVIDIA)" :
+		xgpu_capabilities.atomic_counters ? "visibility read waiting for the GPU (display.lens_flare_wait)" :
+		"visibility read without waiting (OpenGL ES 3.0)");
 #endif
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 	{
@@ -2258,6 +2336,28 @@ void WINAPI D3DDevice_BeginVisibilityTest(void)
 		return;
 	/* the query object is chosen when the test ends; use a scratch one */
 	device.visibility_test_active = TRUE;
+#ifdef HALO_ANDROID
+	visibility_frame_tests++;
+	if (device.visibility_deferred)
+	{
+		unsigned long ring = device.buffer_ring, test = device.deferred_count[ring];
+		const GLuint zero = 0;
+
+		device.counter_test = FALSE;
+		if (test >= VISIBILITY_DEFERRED_TESTS)
+			return; /* (its result slot keeps what it had) */
+		device.deferred_active = test;
+		device.deferred_count[ring] = test + 1;
+		device.deferred_slot[ring][test] = VISIBILITY_TEST_SLOTS; /* (until it ends) */
+		device.counter_test = TRUE;
+		/* the GPU is done with this frame slot's buffer (present) */
+		glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, device.deferred_counters[ring]);
+		host_gl_buffer_write(GL_ATOMIC_COUNTER_BUFFER, (unsigned int)(test * sizeof(GLuint)), sizeof(zero), &zero);
+		glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, 0);
+		glBeginQuery(VISIBILITY_QUERY, device.deferred_queries[ring][test]);
+		return;
+	}
+#endif
 	/* Keep a hardware visibility query even when the fragment shader also
 	counts samples. ES 3.1 support alone does not verify shader-counter
 	readback on the current driver. The Vita uses hardware visibility tests. */
@@ -2288,6 +2388,22 @@ HRESULT WINAPI D3DDevice_EndVisibilityTest(DWORD index)
 		return S_OK;
 	device.visibility_test_active = FALSE;
 	index %= VISIBILITY_TEST_SLOTS;
+#ifdef HALO_ANDROID
+	if (device.visibility_deferred)
+	{
+		unsigned long ring = device.buffer_ring, test = device.deferred_active;
+
+		device.counter_test = FALSE;
+		if (test >= VISIBILITY_DEFERRED_TESTS)
+			return S_OK;
+		device.deferred_active = VISIBILITY_DEFERRED_TESTS;
+		glEndQuery(VISIBILITY_QUERY);
+		device.deferred_slot[ring][test] = index;
+		device.deferred_area[ring][test] = target_scale[0] * target_scale[1];
+		device.query_pending[index] = TRUE;
+		return S_OK;
+	}
+#endif
 	glEndQuery(VISIBILITY_QUERY);
 #ifdef HALO_ANDROID
 	if (xgpu_capabilities.atomic_counters)
@@ -2331,6 +2447,46 @@ static GLuint visibility_unscaled(GLuint samples, DWORD index)
 	return area > 1.0f ? (GLuint)(samples / area + 0.5f) : samples;
 }
 
+#ifdef HALO_ANDROID
+/* the tests of the frame that last used stream ring slot `ring`, which the
+GPU has finished (present waited for it): each result slot takes its latest,
+counted as the waiting read below counts it */
+static void visibility_deferred_read(unsigned long ring)
+{
+	static GLuint counts[VISIBILITY_DEFERRED_TESTS];
+	unsigned long test, tests = device.deferred_count[ring];
+	double start;
+
+	if (!tests)
+		return;
+	start = hitch_now();
+	host_gl_read_buffer_words(device.deferred_counters[ring], 0, (unsigned int)tests, counts);
+	for (test = 0; test < tests; test++)
+	{
+		DWORD index = device.deferred_slot[ring][test];
+		float area = device.deferred_area[ring][test];
+		GLuint hardware_visible = 0, samples = counts[test];
+
+		if (index >= VISIBILITY_TEST_SLOTS)
+			continue;
+		glGetQueryObjectuiv(device.deferred_queries[ring][test], GL_QUERY_RESULT, &hardware_visible);
+		if (!hardware_visible)
+			samples = 0;
+		else if (!samples)
+			samples = VISIBILITY_ALL_SAMPLES;
+		else
+		{
+			samples = area > 1.0f ? (GLuint)(samples / area + 0.5f) : samples;
+			if (!samples)
+				samples = 1;
+		}
+		device.visibility_known[index] = samples;
+	}
+	device.deferred_count[ring] = 0;
+	visibility_frame_ms += hitch_now() - start;
+}
+#endif
+
 HRESULT WINAPI D3DDevice_GetVisibilityTestResult(DWORD index, UINT *result, ULONGLONG *time_stamp)
 {
 	GLuint available = 0, samples = 0;
@@ -2345,12 +2501,20 @@ HRESULT WINAPI D3DDevice_GetVisibilityTestResult(DWORD index, UINT *result, ULON
 		return S_OK;
 	}
 #ifdef HALO_ANDROID
+	if (device.visibility_deferred)
+	{
+		/* the latest test of this slot the GPU has finished (present) */
+		if (result)
+			*result = device.visibility_known[index];
+		return S_OK;
+	}
 	/* NVIDIA: the latest finished hardware result below, as on ES 3.0, so
 	the CPU never waits for the whole previous frame on the GPU at the start
 	of every frame */
 	if (xgpu_capabilities.atomic_counters && android_visibility_wait())
 	{
 		GLuint hardware_visible = 0;
+		double start = hitch_now();
 
 		/* reading the buffer waits for the draws that counted */
 		if (device.counter_of_slot[index] < VISIBILITY_TEST_SLOTS)
@@ -2371,6 +2535,7 @@ HRESULT WINAPI D3DDevice_GetVisibilityTestResult(DWORD index, UINT *result, ULON
 			if (!samples)
 				samples = 1;
 		}
+		visibility_frame_ms += hitch_now() - start;
 		if (result)
 			*result = samples;
 		return S_OK;
@@ -3686,7 +3851,10 @@ static struct program_entry *prepare_draw(BOOL immediate)
 		stats.draws++;
 	state_program(entry->program);
 #ifdef HALO_ANDROID
-	if (key.count_samples)
+	if (key.count_samples && device.visibility_deferred)
+		glBindBufferRange(GL_ATOMIC_COUNTER_BUFFER, 0, device.deferred_counters[device.buffer_ring],
+			(GLintptr)(device.deferred_active * sizeof(GLuint)), sizeof(GLuint));
+	else if (key.count_samples)
 		glBindBufferRange(GL_ATOMIC_COUNTER_BUFFER, 0, device.visibility_counters,
 			(GLintptr)(device.counter_active * sizeof(GLuint)), sizeof(GLuint));
 #endif
@@ -5324,6 +5492,8 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		host_gl_fence_frame((unsigned int)device.buffer_ring);
 		device.buffer_ring = (device.buffer_ring + 1) % STREAM_BUFFER_RING;
 		host_gl_wait_frame((unsigned int)device.buffer_ring);
+		if (device.visibility_deferred)
+			visibility_deferred_read(device.buffer_ring);
 		device.stream_buffer = device.stream_buffers[device.buffer_ring];
 		device.index_buffer = device.index_buffers[device.buffer_ring];
 		device.stream_offset = 0;
