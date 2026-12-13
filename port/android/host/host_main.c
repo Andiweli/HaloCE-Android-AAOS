@@ -66,18 +66,6 @@ JNIEXPORT void JNICALL Java_com_halo_decomp_StartDiagnostics_nativeOpen(
     if (m) (*env)->ReleaseStringUTFChars(env, marker, m);
 }
 
-static void diagnostic_write(int priority, const char *text)
-{
-    int saved_errno = errno;
-    pthread_mutex_lock(&diagnostic_mutex);
-    if (priority >= ANDROID_LOG_ERROR)
-        snprintf(diagnostic_error, sizeof(diagnostic_error), "%s", text);
-    if (diagnostic_file && (priority >= ANDROID_LOG_ERROR || ftell(diagnostic_file) < 2*1024*1024))
-        fprintf(diagnostic_file, "%lld [%d] %s\n", (long long)time(NULL), priority, text);
-    pthread_mutex_unlock(&diagnostic_mutex);
-    errno = saved_errno;
-}
-
 /* ---------- the log file
 
 What the game logs to Logcat (tag "halo") also goes to halo_log.txt in the
@@ -111,10 +99,7 @@ static void log_file_open(const char *root)
     __system_property_get("ro.board.platform", platform);
     __system_property_get("ro.build.version.release", release);
     localtime_r(&now, &local);
-    fprintf(file, "Halo for Android log, %04d-%02d-%02d %02d:%02d:%02d
-Device: %s %s (%s%s%s), Android %s
-
-",
+    fprintf(file, "Halo for Android log, %04d-%02d-%02d %02d:%02d:%02d\nDevice: %s %s (%s%s%s), Android %s\n\n",
         local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec,
         manufacturer, model, soc, soc[0] && platform[0] ? ", " : "", platform, release);
     pthread_mutex_lock(&log_file_mutex);
@@ -146,6 +131,18 @@ void host_log_file_write(int priority, const char *text)
             fputs("(the log is full: 8 MB a run)\n", log_file);
     }
     pthread_mutex_unlock(&log_file_mutex);
+}
+
+static void diagnostic_write(int priority, const char *text)
+{
+    int saved_errno = errno;
+    pthread_mutex_lock(&diagnostic_mutex);
+    if (priority >= ANDROID_LOG_ERROR)
+        snprintf(diagnostic_error, sizeof(diagnostic_error), "%s", text);
+    if (diagnostic_file && (priority >= ANDROID_LOG_ERROR || ftell(diagnostic_file) < 2*1024*1024))
+        fprintf(diagnostic_file, "%lld [%d] %s\n", (long long)time(NULL), priority, text);
+    pthread_mutex_unlock(&diagnostic_mutex);
+    errno = saved_errno;
 }
 
 void host_logf(int priority, const char *format, ...)

@@ -22,6 +22,7 @@ static char diagnostic_path[1024]="/Android/media/com.halo.decomp/halo-diagnosti
 static pthread_mutex_t diagnostic_mutex=PTHREAD_MUTEX_INITIALIZER;
 static char dialog[3200];static jmp_buf fatal;
 static void __android_log_write(int p,const char *tag,const char *text){(void)p;(void)tag;(void)text;}
+static void host_log_file_write(int p,const char *text){(void)p;(void)text;}
 static void SDL_ShowSimpleMessageBox(int flags,const char *title,const char *message,void *window){(void)flags;(void)title;(void)window;snprintf(dialog,sizeof(dialog),"%s",message);}
 #define _exit(code) longjmp(fatal,code)
 '''
