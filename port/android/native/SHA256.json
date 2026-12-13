@@ -14,7 +14,7 @@
   "sdl-java/org/libsdl/app/SDL.java": "49d13bd76b65b40bc13b8f4ff1333ecf9fc5473a57bb2d216e2a60dc2e5973a4",
   "sdl-java/org/libsdl/app/SDLActivity.java": "6abe95f1a7e98fff492c34ff689b2b5d168f4ecddc72a80fc17a2af0813da0c5",
   "sdl-java/org/libsdl/app/SDLAudioManager.java": "129990250d389bc6550c1a27a81ee9a4cc32a4d6e9080f2fe466480988f214eb",
-  "sdl-java/org/libsdl/app/SDLControllerManager.java": "b5f534790665eaae97fb2612956b8d52b213a9e4951d1c7e6d65c5925ff7e584",
+  "sdl-java/org/libsdl/app/SDLControllerManager.java": "80caea530cb53b07faa3ee5238ed8f753f01f3e844b16c71ef89f35a2d3c3662",
   "sdl-java/org/libsdl/app/SDLDummyEdit.java": "fb777fa4b4cce4d328229014acf156c2c2f47445dacccd5f74f876a64cdf502b",
   "sdl-java/org/libsdl/app/SDLInputConnection.java": "7079f65944ce0f6e8e3ca0293fc79c1e4e050f3b4290c39990723e3a0e40bc9b",
   "sdl-java/org/libsdl/app/SDLSensorManager.java": "3ffd781744c54e6809ad61515d254af366d34b44e086db90a296c8f159f13dd7",

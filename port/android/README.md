@@ -634,9 +634,11 @@ functions of OpenGL ES 3.2 if they are available:
   device's newest request to a rumble thread of its own: a vibrator that
   answered slowly (an Anbernic RG477V on GammaOS) held up the game's thread
   and dropped firefights to 15 frames a second.
-- A built-in controller that lists no vibrator of its own (a handheld such
-  as a Retroid Pocket) rumbles the device's vibrator instead; external
-  controllers keep SDL's own behaviour.
+- A controller that lists no vibrator of its own (the built-in one of a
+  handheld such as a Retroid Pocket) rumbles the device's vibrator instead,
+  as CubeEvil4 does: at 230 to 255 (weaker was not felt on the Retroid), in
+  250 ms pulses, with the media usage. Controllers with motors keep SDL's
+  own behaviour.
 - A frame of more than 50 ms is logged (at most once a second) with where
   its time went: waiting for the display, the game before its first draw,
   drawing (draws, clears, target changes, copies, flushes), presenting (the

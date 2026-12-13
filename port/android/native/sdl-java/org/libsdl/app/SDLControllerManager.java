@@ -129,27 +129,38 @@ public class SDLControllerManager
         }
     }
 
-    // Halo: built-in controllers without a motor of their own rumble the
-    // device's (handhelds list their controller without a vibrator).
+    // Halo: controllers without a motor of their own rumble the
+    // device's, as in CubeEvil4 on the Retroid: 230 to 255 (weaker was not felt),
+    // pulses of 250 ms renewed 40 ms before they end or when the rumble grows.
+    private static final int DEVICE_RUMBLE_PULSE_MS = 250;
     private static final java.util.HashMap<Integer, long[]> sDeviceRumbleLast = new java.util.HashMap<>();
 
+    @SuppressWarnings("deprecation")
+    static Vibrator deviceVibrator() {
+        Vibrator vibrator;
+        if (Build.VERSION.SDK_INT >= 31 /* Android 12.0 (S) */) {
+            VibratorManager manager = (VibratorManager) SDL.getContext().getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            vibrator = manager == null ? null : manager.getDefaultVibrator();
+        } else {
+            vibrator = (Vibrator) SDL.getContext().getSystemService(Context.VIBRATOR_SERVICE);
+        }
+        return vibrator != null && vibrator.hasVibrator() ? vibrator : null;
+    }
+
     static boolean deviceRumbleFallback(InputDevice device) {
-        if (device == null) {
-            return false;
-        }
-        if (Build.VERSION.SDK_INT < 29 /* Android 10 (Q) */) {
-            return false;
-        }
-        if (device.isExternal() || device.isVirtual()) {
+        if (device == null || device.isVirtual()) {
             return false;
         }
         if (Build.VERSION.SDK_INT >= 31 /* Android 12.0 (S) */) {
-            if (device.getVibratorManager().getVibratorIds().length > 0) {
-                return false;
+            try {
+                if (device.getVibratorManager().getVibratorIds().length > 0) {
+                    return false;
+                }
+            } catch (RuntimeException e) {
+                Log.w("SDLControllerManager", "rumble: the controller's motors: " + e);
             }
         }
-        Vibrator vibrator = (Vibrator) SDL.getContext().getSystemService(Context.VIBRATOR_SERVICE);
-        return vibrator != null && vibrator.hasVibrator();
+        return deviceVibrator() != null;
     }
 
     // On the rumble thread only.
@@ -158,23 +169,29 @@ public class SDLControllerManager
             mHapticHandler.rumble(device_id, low_frequency_intensity, high_frequency_intensity, length);
             return;
         }
-        Vibrator vibrator = (Vibrator) SDL.getContext().getSystemService(Context.VIBRATOR_SERVICE);
-        int value = Math.min(255, Math.round(((low_frequency_intensity * 0.6f) + (high_frequency_intensity * 0.4f)) * 255));
+        Vibrator vibrator = deviceVibrator();
+        int level = Math.min(255, Math.round(Math.max(low_frequency_intensity, high_frequency_intensity) * 255));
         long now = android.os.SystemClock.uptimeMillis();
         long[] last = sDeviceRumbleLast.get(device_id);
-        if (value < 1) {
+        if (level < 1) {
             if (last != null && last[0] != 0) {
                 vibrator.cancel();
             }
-            sDeviceRumbleLast.put(device_id, new long[] { 0, now });
+            sDeviceRumbleLast.put(device_id, new long[] { 0, 0 });
             return;
         }
-        if (last != null && last[0] == value && now - last[1] < length / 2) {
+        if (last != null && last[0] != 0 && level <= last[0] + 16 && now < last[1] - 40) {
             return;
         }
-        int amplitude = vibrator.hasAmplitudeControl() ? value : VibrationEffect.DEFAULT_AMPLITUDE;
-        vibrator.vibrate(VibrationEffect.createOneShot(Math.max(length, 1), amplitude));
-        sDeviceRumbleLast.put(device_id, new long[] { value, now });
+        int strength = vibrator.hasAmplitudeControl() ? 230 + (25 * level) / 255 : VibrationEffect.DEFAULT_AMPLITUDE;
+        VibrationEffect effect = VibrationEffect.createOneShot(DEVICE_RUMBLE_PULSE_MS, strength);
+        if (Build.VERSION.SDK_INT >= 33 /* Android 13 (T) */) {
+            vibrator.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_MEDIA));
+        } else {
+            vibrator.vibrate(effect, new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_GAME).build());
+        }
+        sDeviceRumbleLast.put(device_id, new long[] { level, now + DEVICE_RUMBLE_PULSE_MS });
     }
 
     static void hapticRumble(int device_id, float low_frequency_intensity, float high_frequency_intensity, int length) {
@@ -396,7 +413,7 @@ class SDLJoystickHandler {
                         }
                     }
 
-                    // Halo: a built-in controller without a motor of its own rumbles the device's.
+                    // Halo: a controller without a motor of its own rumbles the device's.
                     if (!can_rumble && SDLControllerManager.deviceRumbleFallback(joystickDevice)) {
                         can_rumble = true;
                         Log.i("SDLControllerManager", "Joystick " + joystick.name + " rumbles the device's vibrator");

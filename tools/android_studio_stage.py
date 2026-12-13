@@ -115,15 +115,18 @@ def patch_async_rumble(path):
 
 
 def patch_builtin_rumble(path):
-    """A built-in controller without a motor of its own rumbles the device's.
+    """A controller without a motor of its own rumbles the device's.
 
     Handhelds such as a Retroid Pocket list their controller without a
-    vibrator, so SDL never rumbled them even with a motor in the case. Needs
-    patch_async_rumble first: the device's vibrator is driven from the rumble
-    thread, and a request repeating the same strength is sent at most every
-    half of its length. External controllers keep SDL's own behaviour."""
+    vibrator (and not reliably as built in), so SDL never rumbled them even
+    with a motor in the case. As in CubeEvil4 (the same owner's RE4 port,
+    tested on the Retroid): the device's vibrator, at 230 to 255 (weaker was
+    not felt there), in pulses of 250 ms renewed shortly before they end or
+    when the rumble grows, with the media usage (Android 13 on) or the game's
+    audio usage. Controllers with motors keep SDL's own behaviour. Needs
+    patch_async_rumble first: all of it runs on the rumble thread."""
     source = path.read_bytes().decode("utf-8")
-    marker = "// Halo: built-in controllers without a motor of their own"
+    marker = "// Halo: controllers without a motor of their own"
     if marker in source:
         return
     call = "                    mHapticHandler.rumble(device, request[0], request[1], (int) request[2]);\n"
@@ -131,29 +134,40 @@ def patch_builtin_rumble(path):
     register = ("                    mJoysticks.add(joystick);\n"
                 "                    SDLControllerManager.nativeAddJoystick(")
     if source.count(call) != 1 or source.count(anchor) != 1 or source.count(register) != 1:
-        raise SystemExit("SDL rumble code changed; review the built-in rumble patch before staging.")
+        raise SystemExit("SDL rumble code changed; review the device rumble patch before staging.")
     helper = (
         "    " + marker + " rumble the\n"
-        "    // device's (handhelds list their controller without a vibrator).\n"
+        "    // device's, as in CubeEvil4 on the Retroid: 230 to 255 (weaker was not felt),\n"
+        "    // pulses of 250 ms renewed 40 ms before they end or when the rumble grows.\n"
+        "    private static final int DEVICE_RUMBLE_PULSE_MS = 250;\n"
         "    private static final java.util.HashMap<Integer, long[]> sDeviceRumbleLast = new java.util.HashMap<>();\n"
         "\n"
+        "    @SuppressWarnings(\"deprecation\")\n"
+        "    static Vibrator deviceVibrator() {\n"
+        "        Vibrator vibrator;\n"
+        "        if (Build.VERSION.SDK_INT >= 31 /* Android 12.0 (S) */) {\n"
+        "            VibratorManager manager = (VibratorManager) SDL.getContext().getSystemService(Context.VIBRATOR_MANAGER_SERVICE);\n"
+        "            vibrator = manager == null ? null : manager.getDefaultVibrator();\n"
+        "        } else {\n"
+        "            vibrator = (Vibrator) SDL.getContext().getSystemService(Context.VIBRATOR_SERVICE);\n"
+        "        }\n"
+        "        return vibrator != null && vibrator.hasVibrator() ? vibrator : null;\n"
+        "    }\n"
+        "\n"
         "    static boolean deviceRumbleFallback(InputDevice device) {\n"
-        "        if (device == null) {\n"
-        "            return false;\n"
-        "        }\n"
-        "        if (Build.VERSION.SDK_INT < 29 /* Android 10 (Q) */) {\n"
-        "            return false;\n"
-        "        }\n"
-        "        if (device.isExternal() || device.isVirtual()) {\n"
+        "        if (device == null || device.isVirtual()) {\n"
         "            return false;\n"
         "        }\n"
         "        if (Build.VERSION.SDK_INT >= 31 /* Android 12.0 (S) */) {\n"
-        "            if (device.getVibratorManager().getVibratorIds().length > 0) {\n"
-        "                return false;\n"
+        "            try {\n"
+        "                if (device.getVibratorManager().getVibratorIds().length > 0) {\n"
+        "                    return false;\n"
+        "                }\n"
+        "            } catch (RuntimeException e) {\n"
+        "                Log.w(\"SDLControllerManager\", \"rumble: the controller's motors: \" + e);\n"
         "            }\n"
         "        }\n"
-        "        Vibrator vibrator = (Vibrator) SDL.getContext().getSystemService(Context.VIBRATOR_SERVICE);\n"
-        "        return vibrator != null && vibrator.hasVibrator();\n"
+        "        return deviceVibrator() != null;\n"
         "    }\n"
         "\n"
         "    // On the rumble thread only.\n"
@@ -162,27 +176,33 @@ def patch_builtin_rumble(path):
         "            mHapticHandler.rumble(device_id, low_frequency_intensity, high_frequency_intensity, length);\n"
         "            return;\n"
         "        }\n"
-        "        Vibrator vibrator = (Vibrator) SDL.getContext().getSystemService(Context.VIBRATOR_SERVICE);\n"
-        "        int value = Math.min(255, Math.round(((low_frequency_intensity * 0.6f) + (high_frequency_intensity * 0.4f)) * 255));\n"
+        "        Vibrator vibrator = deviceVibrator();\n"
+        "        int level = Math.min(255, Math.round(Math.max(low_frequency_intensity, high_frequency_intensity) * 255));\n"
         "        long now = android.os.SystemClock.uptimeMillis();\n"
         "        long[] last = sDeviceRumbleLast.get(device_id);\n"
-        "        if (value < 1) {\n"
+        "        if (level < 1) {\n"
         "            if (last != null && last[0] != 0) {\n"
         "                vibrator.cancel();\n"
         "            }\n"
-        "            sDeviceRumbleLast.put(device_id, new long[] { 0, now });\n"
+        "            sDeviceRumbleLast.put(device_id, new long[] { 0, 0 });\n"
         "            return;\n"
         "        }\n"
-        "        if (last != null && last[0] == value && now - last[1] < length / 2) {\n"
+        "        if (last != null && last[0] != 0 && level <= last[0] + 16 && now < last[1] - 40) {\n"
         "            return;\n"
         "        }\n"
-        "        int amplitude = vibrator.hasAmplitudeControl() ? value : VibrationEffect.DEFAULT_AMPLITUDE;\n"
-        "        vibrator.vibrate(VibrationEffect.createOneShot(Math.max(length, 1), amplitude));\n"
-        "        sDeviceRumbleLast.put(device_id, new long[] { value, now });\n"
+        "        int strength = vibrator.hasAmplitudeControl() ? 230 + (25 * level) / 255 : VibrationEffect.DEFAULT_AMPLITUDE;\n"
+        "        VibrationEffect effect = VibrationEffect.createOneShot(DEVICE_RUMBLE_PULSE_MS, strength);\n"
+        "        if (Build.VERSION.SDK_INT >= 33 /* Android 13 (T) */) {\n"
+        "            vibrator.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_MEDIA));\n"
+        "        } else {\n"
+        "            vibrator.vibrate(effect, new android.media.AudioAttributes.Builder()\n"
+        "                    .setUsage(android.media.AudioAttributes.USAGE_GAME).build());\n"
+        "        }\n"
+        "        sDeviceRumbleLast.put(device_id, new long[] { level, now + DEVICE_RUMBLE_PULSE_MS });\n"
         "    }\n"
         "\n")
     reg_patch = (
-        "                    // Halo: a built-in controller without a motor of its own rumbles the device's.\n"
+        "                    // Halo: a controller without a motor of its own rumbles the device's.\n"
         "                    if (!can_rumble && SDLControllerManager.deviceRumbleFallback(joystickDevice)) {\n"
         "                        can_rumble = true;\n"
         "                        Log.i(\"SDLControllerManager\", \"Joystick \" + joystick.name + \" rumbles the device's vibrator\");\n"
@@ -191,7 +211,6 @@ def patch_builtin_rumble(path):
     source = source.replace(anchor, helper + anchor, 1)
     source = source.replace(register, reg_patch + register, 1)
     path.write_bytes(source.encode("utf-8"))
-
 
 def main():
     files = ["assets/halo_guest.elf", "jniLibs/arm64-v8a/libmain.so",
