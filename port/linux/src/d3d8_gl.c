@@ -932,6 +932,19 @@ struct xgpu_hitch_stats xgpu_hitch;
 them, for the frame rate line (hitch_frame) */
 static unsigned long visibility_frame_tests;
 static double visibility_frame_ms;
+/* where a frame's time went, for the frame detail line (hitch_frame): the
+times (hitch_now) the last present returned, this frame drew first and its
+present began, and what present waited for; firefights on a Mali-G615 ran
+at 15 frames a second with no shader or texture work (12.2026) */
+static struct
+{
+	double previous_exit, first_draw, present_entry;
+	double swap_ms, gpu_wait_ms, pacing_ms;
+	unsigned long flushes, copies;
+} frame_profile;
+/* dsound_sdl.c: the game's waits for the mixer and its sound packets decoded */
+extern double dsound_profile_wait_ms, dsound_profile_decode_ms;
+extern unsigned long dsound_profile_waits, dsound_profile_packets;
 
 static double hitch_now(void)
 {
@@ -953,42 +966,91 @@ second in firefights were reported from a Dimensity 8300, 12.2026) */
 static void hitch_frame(void)
 {
 	static double last, last_log, window_start, window_slowest, window_visibility_ms;
-	static unsigned long window_frames, window_tests;
+	static double window_before_ms, window_drawing_ms, window_present_ms, window_swap_ms, window_gpu_ms, window_sound_ms;
+	static unsigned long window_frames, window_tests, window_draws;
+	static unsigned long last_draws, last_immediate, last_clears, last_targets, last_streamed;
 	double now = hitch_now(), took = last > 0.0 ? now - last : 0.0;
+	double before = 0.0, drawing = 0.0, presenting = now - frame_profile.present_entry;
+	double sound_ms = dsound_profile_wait_ms + dsound_profile_decode_ms;
+	unsigned long draws = stats.draws >= last_draws ? stats.draws - last_draws : stats.draws;
+	unsigned long immediate = stats.immediate_draws >= last_immediate ? stats.immediate_draws - last_immediate : stats.immediate_draws;
+	unsigned long clears = stats.clears >= last_clears ? stats.clears - last_clears : stats.clears;
+	unsigned long targets = stats.target_changes >= last_targets ? stats.target_changes - last_targets : stats.target_changes;
+	unsigned long streamed = stats.streamed_bytes >= last_streamed ? stats.streamed_bytes - last_streamed : stats.streamed_bytes;
+
+	if (frame_profile.previous_exit > 0.0)
+	{
+		double drawn_from = frame_profile.first_draw > 0.0 ? frame_profile.first_draw : frame_profile.present_entry;
+
+		before = drawn_from - frame_profile.previous_exit;
+		drawing = frame_profile.present_entry - drawn_from;
+	}
+	last_draws = stats.draws;
+	last_immediate = stats.immediate_draws;
+	last_clears = stats.clears;
+	last_targets = stats.target_changes;
+	last_streamed = stats.streamed_bytes;
+	if (took > 50.0 && now - last_log > 1000.0)
+		platform_log("frame detail: %.0f ms: %.0f waiting for the display before, %.0f the game before its first draw, "
+			"%.0f drawing (%lu draws, %lu immediate, %lu clears, %lu target changes, %lu copies, %lu flushes, %lu KB streamed, "
+			"%lu lens flare tests), %.0f presenting (swap %.0f, GPU wait %.0f); sound %lu packets decoded (%.1f ms), "
+			"%lu waits for the mixer (%.1f ms)",
+			took, frame_profile.pacing_ms, before, drawing, draws, immediate, clears, targets, frame_profile.copies,
+			frame_profile.flushes, streamed / 1024, visibility_frame_tests, presenting, frame_profile.swap_ms,
+			frame_profile.gpu_wait_ms, dsound_profile_packets, dsound_profile_decode_ms, dsound_profile_waits,
+			dsound_profile_wait_ms);
 
 	if (took > 1000.0 || window_start <= 0.0)
 	{
 		/* a pause (the menu, the app in the background) starts over */
 		window_start = now;
-		window_frames = window_tests = 0;
+		window_frames = window_tests = window_draws = 0;
 		window_slowest = window_visibility_ms = 0.0;
+		window_before_ms = window_drawing_ms = window_present_ms = window_swap_ms = window_gpu_ms = window_sound_ms = 0.0;
 	}
 	else
 	{
 		window_frames++;
 		window_tests += visibility_frame_tests;
 		window_visibility_ms += visibility_frame_ms;
+		window_draws += draws;
+		window_before_ms += before;
+		window_drawing_ms += drawing;
+		window_present_ms += presenting;
+		window_swap_ms += frame_profile.swap_ms;
+		window_gpu_ms += frame_profile.gpu_wait_ms;
+		window_sound_ms += sound_ms;
 		if (took > window_slowest)
 			window_slowest = took;
 		if (now - window_start >= 10000.0)
 		{
 			double rate = window_frames * 1000.0 / (now - window_start);
 
-			if (rate < 25.0)
-				platform_log("frame rate: %.1f a second over the last %.0f s (slowest frame %.0f ms); "
-					"%.1f lens flare tests a frame, %.2f ms a frame reading them (%s)",
+			if (rate < 25.0 || window_slowest > 50.0)
+				platform_log("frame rate: %.1f a second over the last %.0f s (slowest frame %.0f ms); a frame on average: "
+					"%.1f ms the game before drawing, %.1f drawing (%.0f draws), %.1f presenting (swap %.1f, GPU wait %.1f), "
+					"%.2f sound; %.1f lens flare tests, %.2f ms reading them (%s)",
 					rate, (now - window_start) / 1000.0, window_slowest,
+					window_before_ms / window_frames, window_drawing_ms / window_frames,
+					(double)window_draws / window_frames, window_present_ms / window_frames,
+					window_swap_ms / window_frames, window_gpu_ms / window_frames, window_sound_ms / window_frames,
 					(double)window_tests / window_frames, window_visibility_ms / window_frames,
 					device.visibility_deferred ? "once the GPU is done" : "waiting for the GPU");
 			window_start = now;
-			window_frames = window_tests = 0;
+			window_frames = window_tests = window_draws = 0;
 			window_slowest = window_visibility_ms = 0.0;
+			window_before_ms = window_drawing_ms = window_present_ms = window_swap_ms = window_gpu_ms = window_sound_ms = 0.0;
 		}
 	}
 	visibility_frame_tests = 0;
 	visibility_frame_ms = 0.0;
+	frame_profile.first_draw = 0.0;
+	frame_profile.swap_ms = frame_profile.gpu_wait_ms = 0.0;
+	frame_profile.flushes = frame_profile.copies = 0;
+	dsound_profile_wait_ms = dsound_profile_decode_ms = 0.0;
+	dsound_profile_waits = dsound_profile_packets = 0;
 
-	if (took > 100.0 && now - last_log > 1000.0)
+	if (took > 50.0 && now - last_log > 1000.0)
 	{
 		last_log = now;
 		platform_log("hitch: a frame took %.0f ms: %lu shaders compiled (%.0f ms), %lu programs linked (%.0f ms), "
@@ -2318,6 +2380,9 @@ void WINAPI D3DDevice_KickPushBuffer(void)
 {
 	if (device.gl_ready)
 		glFlush();
+#ifdef HALO_ANDROID
+	frame_profile.flushes++;
+#endif
 }
 
 void WINAPI D3DDevice_InsertCallback(D3DCALLBACKTYPE type, D3DCALLBACK callback, DWORD context)
@@ -3451,6 +3516,9 @@ static GLuint mip_composite_get(const struct xgpu_texture_description *descripti
 		glCopyImageSubData(target->texture, GL_TEXTURE_2D, 0, 0, 0, 0,
 			composite->texture, GL_TEXTURE_2D, (GLint)level, 0, 0, 0, (GLsizei)width, (GLsizei)height, 1);
 		rendered_levels++;
+#ifdef HALO_ANDROID
+		frame_profile.copies++;
+#endif
 	}
 	glBindTexture(GL_TEXTURE_2D, composite->texture);
 	/* levels the game did not render come from the ones it did */
@@ -3849,6 +3917,10 @@ static struct program_entry *prepare_draw(BOOL immediate)
 		stats.immediate_draws++;
 	else
 		stats.draws++;
+#ifdef HALO_ANDROID
+	if (frame_profile.first_draw <= 0.0)
+		frame_profile.first_draw = hitch_now();
+#endif
 	state_program(entry->program);
 #ifdef HALO_ANDROID
 	if (key.count_samples && device.visibility_deferred)
@@ -5422,6 +5494,9 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	(void)destination_rectangle;
 	(void)unused;
 	(void)unused2;
+#ifdef HALO_ANDROID
+	frame_profile.present_entry = hitch_now();
+#endif
 	if (screenshot_every < 0)
 		screenshot_every = config_integer("debug.screenshot_every");
 
@@ -5485,13 +5560,27 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 #ifdef HALO_ANDROID
         }
 #endif
+#ifdef HALO_ANDROID
+		{
+			double swap_start = hitch_now();
+
+			platform_video_swap();
+			frame_profile.swap_ms = hitch_now() - swap_start;
+		}
+#else
 		platform_video_swap();
+#endif
 		xgpu_gl_state_invalidate();
 		xgpu_texture_cache_begin_frame();
 #ifdef HALO_ANDROID
 		host_gl_fence_frame((unsigned int)device.buffer_ring);
 		device.buffer_ring = (device.buffer_ring + 1) % STREAM_BUFFER_RING;
-		host_gl_wait_frame((unsigned int)device.buffer_ring);
+		{
+			double wait_start = hitch_now();
+
+			host_gl_wait_frame((unsigned int)device.buffer_ring);
+			frame_profile.gpu_wait_ms = hitch_now() - wait_start;
+		}
 		if (device.visibility_deferred)
 			visibility_deferred_read(device.buffer_ring);
 		device.stream_buffer = device.stream_buffers[device.buffer_ring];
@@ -5519,6 +5608,9 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	}
 	platform_pump_events();
 
+#ifdef HALO_ANDROID
+	frame_profile.pacing_ms = hitch_now();
+#endif
 	pthread_mutex_lock(&vertical_blank_lock);
 	/* the Xbox keeps at most two frames queued behind its 60 Hz display;
 	with interpolation, frames come at the real display's rate instead,
@@ -5534,6 +5626,10 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		pending_flips++;
 	}
 	pthread_mutex_unlock(&vertical_blank_lock);
+#ifdef HALO_ANDROID
+	frame_profile.previous_exit = hitch_now();
+	frame_profile.pacing_ms = frame_profile.previous_exit - frame_profile.pacing_ms;
+#endif
 }
 
 HRESULT WINAPI D3DDevice_PersistDisplay(void)

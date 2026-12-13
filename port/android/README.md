@@ -629,8 +629,12 @@ functions of OpenGL ES 3.2 if they are available:
   never waits for the GPU. Up to 1.1.7 each read waited, and firefights fell
   to 15 frames a second on a Mali-G615. `display.lens_flare_wait = true`
   brings back the wait.
-- A frame rate under 25 a second is logged every ten seconds with the
-  visibility tests a frame and the time spent reading them.
+- A frame of more than 50 ms is logged (at most once a second) with where
+  its time went: waiting for the display, the game before its first draw,
+  drawing (draws, clears, target changes, copies, flushes), presenting (the
+  swap and the wait for the GPU), and sound (packets decoded, waits for the
+  mixer). Every ten seconds with a slow frame or under 25 frames a second,
+  the averages follow, with the visibility tests.
 
 ### Calling conventions
 

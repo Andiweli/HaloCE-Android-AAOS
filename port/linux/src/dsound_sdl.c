@@ -117,11 +117,30 @@ voices the next stream to mix is mix_cursor, which a stream let go then
 moves past it (stream_release). */
 static int mixer_lock_wanted;
 static struct sdl_stream *mix_cursor;
+/* the game's waits for the mixer's lock and its packets decoded, read and
+cleared once a frame by d3d8_gl.c's frame detail (hitch_frame) */
+double dsound_profile_wait_ms, dsound_profile_decode_ms;
+unsigned long dsound_profile_waits, dsound_profile_packets;
+
+static double dsound_profile_clock(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
+}
+
 #define mixer_lock_take() \
 	do \
 	{ \
 		__atomic_add_fetch(&mixer_lock_wanted, 1, __ATOMIC_RELAXED); \
-		pthread_mutex_lock(&mixer_lock); \
+		if (pthread_mutex_trylock(&mixer_lock) != 0) \
+		{ \
+			double wait_start = dsound_profile_clock(); \
+			pthread_mutex_lock(&mixer_lock); \
+			dsound_profile_wait_ms += dsound_profile_clock() - wait_start; \
+			dsound_profile_waits++; \
+		} \
 		__atomic_sub_fetch(&mixer_lock_wanted, 1, __ATOMIC_RELAXED); \
 	} \
 	while (0)
@@ -692,9 +711,15 @@ static HRESULT STDMETHODCALLTYPE stream_process(IDirectSoundStream *object, LPCX
 	if (!input)
 		return E_INVALIDARG;
 	/* decode outside the lock */
-	samples = stream->adpcm ?
-		decode_adpcm(input->pvBuffer, input->dwMaxSize, stream->channels, &frames) :
-		decode_pcm(input->pvBuffer, input->dwMaxSize, stream->channels, &frames);
+	{
+		double decode_start = dsound_profile_clock();
+
+		samples = stream->adpcm ?
+			decode_adpcm(input->pvBuffer, input->dwMaxSize, stream->channels, &frames) :
+			decode_pcm(input->pvBuffer, input->dwMaxSize, stream->channels, &frames);
+		dsound_profile_decode_ms += dsound_profile_clock() - decode_start;
+		dsound_profile_packets++;
+	}
 	mixer_lock_take();
 	if (stream->packet_count == MAXIMUM_STREAM_PACKETS)
 	{
