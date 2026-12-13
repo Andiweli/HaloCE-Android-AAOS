@@ -194,7 +194,27 @@ public class SDLControllerManager
         sDeviceRumbleLast.put(device_id, new long[] { level, now + DEVICE_RUMBLE_PULSE_MS });
     }
 
+    // Halo: the menu's rumble switch (Controls > Rumble): off, each device's next
+    // request stops its motors and the rest are dropped.
+    private static volatile boolean sRumbleEnabled = true;
+    private static final java.util.Set<Integer> sRumbleSilenced =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<Integer, Boolean>());
+
+    public static void setRumbleEnabled(boolean enabled) {
+        sRumbleEnabled = enabled;
+        if (enabled) {
+            sRumbleSilenced.clear();
+        }
+    }
+
     static void hapticRumble(int device_id, float low_frequency_intensity, float high_frequency_intensity, int length) {
+        if (!sRumbleEnabled) {
+            if (!sRumbleSilenced.add(device_id)) {
+                return;
+            }
+            low_frequency_intensity = 0.0f;
+            high_frequency_intensity = 0.0f;
+        }
         final int device = device_id;
         synchronized (sRumblePending) {
             boolean waiting = sRumblePending.containsKey(device);

@@ -198,7 +198,7 @@ final class SettingsOverlay {
     // 60 FPS with interpolation; off, the original 30 (sdl_platform.c)
     private boolean sixtyFps;
     private int textureFilter, cheatBits, msaaSamples, resolutionLines, upscalerChoice;
-    private boolean fxaa, fpsDisplay, mouseInvert, campaignUnlocked;
+    private boolean fxaa, fpsDisplay, mouseInvert, campaignUnlocked, rumble;
     private int dofMode, dofStrength, mouseSensitivity, touchSetting;
     private final FpsCounter fps;
     private FrameLayout root;
@@ -240,6 +240,7 @@ final class SettingsOverlay {
         fpsDisplay=prefs.getBoolean("fps_display",false);
         mouseSensitivity=mouseSensitivity(prefs.getInt("mouse_sensitivity",MOUSE_DEFAULT));
         mouseInvert=prefs.getBoolean("mouse_invert",false);
+        rumble=prefs.getBoolean(HaloPort.RUMBLE_KEY,true);
         resolutionLines=resolution(prefs.getInt("resolution",DEFAULT_RESOLUTION));
         upscalerChoice=upscaler(prefs.getInt("upscaler",0));
         touchSetting=HaloPort.touchSetting(prefs.getInt(HaloPort.TOUCH_KEY,HaloPort.TOUCH_AUTO));
@@ -688,6 +689,14 @@ final class SettingsOverlay {
             touchSetting=setting;activity.touchControls(setting);prefs.edit().putInt(HaloPort.TOUCH_KEY,setting).apply();
         });
         help(R.string.menu_touch_help);
+        // the rumble on and off, its own section under the touch controls (wish of the project owner, 14.12.2026)
+        heading(R.string.menu_rumble);
+        MenuLayout.Buttons rumbleRow=single(labelled(R.string.menu_side_rumble));
+        toggle(rumbleRow,s(R.string.menu_rumble_enabled),rumble,on->{
+            rumble=on;org.libsdl.app.SDLControllerManager.setRumbleEnabled(on);
+            prefs.edit().putBoolean(HaloPort.RUMBLE_KEY,on).apply();
+        });
+        help(R.string.menu_rumble_help);
         heading(R.string.menu_motion);
         boolean available=activity.motionAvailable();
         LinearLayout gyroGroup=labelled(R.string.menu_side_gyro);

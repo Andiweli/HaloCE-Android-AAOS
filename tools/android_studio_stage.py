@@ -212,6 +212,46 @@ def patch_builtin_rumble(path):
     source = source.replace(register, reg_patch + register, 1)
     path.write_bytes(source.encode("utf-8"))
 
+def patch_rumble_switch(path):
+    """The menu's rumble switch (SettingsOverlay, Controls > Rumble).
+
+    setRumbleEnabled(false) turns each device's next request into one that
+    stops its motors, and drops the rest until it is switched on again.
+    Needs patch_async_rumble first."""
+    source = path.read_bytes().decode("utf-8")
+    marker = "// Halo: the menu's rumble switch"
+    if marker in source:
+        return
+    anchor = ("    static void hapticRumble(int device_id, float low_frequency_intensity, float high_frequency_intensity, int length) {\n"
+              "        final int device = device_id;\n")
+    if source.count(anchor) != 1:
+        raise SystemExit("SDL hapticRumble changed; review the rumble switch patch before staging.")
+    patch = (
+        "    " + marker + " (Controls > Rumble): off, each device's next\n"
+        "    // request stops its motors and the rest are dropped.\n"
+        "    private static volatile boolean sRumbleEnabled = true;\n"
+        "    private static final java.util.Set<Integer> sRumbleSilenced =\n"
+        "            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<Integer, Boolean>());\n"
+        "\n"
+        "    public static void setRumbleEnabled(boolean enabled) {\n"
+        "        sRumbleEnabled = enabled;\n"
+        "        if (enabled) {\n"
+        "            sRumbleSilenced.clear();\n"
+        "        }\n"
+        "    }\n"
+        "\n"
+        "    static void hapticRumble(int device_id, float low_frequency_intensity, float high_frequency_intensity, int length) {\n"
+        "        if (!sRumbleEnabled) {\n"
+        "            if (!sRumbleSilenced.add(device_id)) {\n"
+        "                return;\n"
+        "            }\n"
+        "            low_frequency_intensity = 0.0f;\n"
+        "            high_frequency_intensity = 0.0f;\n"
+        "        }\n"
+        "        final int device = device_id;\n")
+    path.write_bytes(source.replace(anchor, patch, 1).encode("utf-8"))
+
+
 def main():
     files = ["assets/halo_guest.elf", "jniLibs/arm64-v8a/libmain.so",
              "jniLibs/arm64-v8a/libSDL3.so"]
@@ -233,6 +273,7 @@ def main():
     patch_automotive_surface(target / "org/libsdl/app/SDLSurface.java")
     patch_async_rumble(target / "org/libsdl/app/SDLControllerManager.java")
     patch_builtin_rumble(target / "org/libsdl/app/SDLControllerManager.java")
+    patch_rumble_switch(target / "org/libsdl/app/SDLControllerManager.java")
     shutil.copy2(BUILD / "third_party/SDL3/LICENSE.txt", DEST / "SDL-LICENSE.txt")
     shutil.copy2(BUILD / "third_party/musl-1.2.5/COPYRIGHT", DEST / "MUSL-COPYRIGHT.txt")
     hashes = {str(p.relative_to(DEST)): hashlib.sha256(p.read_bytes()).hexdigest()

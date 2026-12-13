@@ -103,6 +103,10 @@
     <string name="menu_touch_always">Forcer</string>
     <string name="menu_touch_never">Masquer</string>
     <string name="menu_touch_help">Auto : les commandes tactiles s\'affichent dès que vous touchez l\'écran et se masquent dès que vous utilisez une manette, un clavier ou une souris (aussi en en connectant un). Les capteurs d\'empreintes et appareils semblables ne comptent pas. Forcer : toujours affichées. Masquer : toujours masquées (sur un Chromebook, par exemple).</string>
+    <string name="menu_rumble">Vibration</string>
+    <string name="menu_side_rumble">Vibration</string>
+    <string name="menu_rumble_enabled">Vibration</string>
+    <string name="menu_rumble_help">Les moteurs de la manette, ou ceux de l\'appareil si elle n\'en a pas (celle intégrée à une console portable, par exemple). Le réglage de vibration du jeu s\'applique aussi.</string>
     <string name="menu_mouse_sensitivity">Sensibilité de la souris</string>
     <string name="menu_mouse_invert">Inverser l\'axe Y de la souris</string>
     <string name="menu_mouse_help">S\'applique tant qu\'une souris est branchée ; les commandes tactiles sont alors masquées. F12 libère le pointeur de la souris et le capture à nouveau.</string>

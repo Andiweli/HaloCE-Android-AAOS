@@ -29,6 +29,8 @@ final class HaloPort {
      *  for good (a Chromebook's own keyboard and touchpad, say). */
     static final int TOUCH_AUTO = 0, TOUCH_ALWAYS = 1, TOUCH_NEVER = 2;
     static final String TOUCH_KEY = "touch_controls";
+    /** The menu's rumble switch (Controls > Rumble, wish of the project owner, 14.12.2026), on by default. */
+    static final String RUMBLE_KEY = "rumble";
     private static final String[] TOUCH_NAMES = {"auto", "always", "never"};
     private int touchSetting;
     /** A stored choice that is one of the three, else Auto. */
@@ -56,6 +58,7 @@ final class HaloPort {
         prefs = activity.getSharedPreferences("halo_android_controls", 0);
         touchSetting = touchSetting(prefs.getInt(TOUCH_KEY, TOUCH_AUTO));
         android.util.Log.i("halo", "touch controls: setting " + TOUCH_NAMES[touchSetting]);
+        org.libsdl.app.SDLControllerManager.setRumbleEnabled(prefs.getBoolean(RUMBLE_KEY, true));
         applyVolumes();
         touch = new RetroTouchView(activity);
         touch.setOnTouchListener((view,event) -> {

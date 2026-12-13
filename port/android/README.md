@@ -639,6 +639,9 @@ functions of OpenGL ES 3.2 if they are available:
   as CubeEvil4 does: at 230 to 255 (weaker was not felt on the Retroid), in
   250 ms pulses, with the media usage. Controllers with motors keep SDL's
   own behaviour.
+- Controls > Rumble switches the rumble off and on (stored as `rumble` in
+  `halo_android_controls`, on by default); the game's own vibration setting
+  applies as well.
 - A frame of more than 50 ms is logged (at most once a second) with where
   its time went: waiting for the display, the game before its first draw,
   drawing (draws, clears, target changes, copies, flushes), presenting (the

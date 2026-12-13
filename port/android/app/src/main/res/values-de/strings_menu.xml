@@ -103,6 +103,10 @@
     <string name="menu_touch_always">Erzwingen</string>
     <string name="menu_touch_never">Unterdrücken</string>
     <string name="menu_touch_help">Auto: Die Touch-Buttons erscheinen, sobald du den Bildschirm berührst, und verschwinden, sobald du einen Controller, eine Tastatur oder eine Maus benutzt (auch beim Anschließen). Fingerabdrucksensoren und ähnliche Geräte zählen nicht. Erzwingen: immer sichtbar. Unterdrücken: immer ausgeblendet (z. B. auf einem Chromebook).</string>
+    <string name="menu_rumble">Rumble</string>
+    <string name="menu_side_rumble">Rumble</string>
+    <string name="menu_rumble_enabled">Vibration</string>
+    <string name="menu_rumble_help">Die Motoren des Controllers, oder die des Geräts, wenn der Controller keine hat (etwa der eingebaute eines Handhelds). Die Vibrationseinstellung im Spiel selbst gilt zusätzlich.</string>
     <string name="menu_mouse_sensitivity">Mausempfindlichkeit</string>
     <string name="menu_mouse_invert">Maus vertikal umkehren</string>
     <string name="menu_mouse_help">Gilt, solange eine Maus angeschlossen ist; die Touch-Steuerung wird dann ausgeblendet. F12 gibt den Mauszeiger frei und fängt ihn wieder ein.</string>
