@@ -114,6 +114,85 @@ def patch_async_rumble(path):
     path.write_bytes(source.encode("utf-8"))
 
 
+def patch_builtin_rumble(path):
+    """A built-in controller without a motor of its own rumbles the device's.
+
+    Handhelds such as a Retroid Pocket list their controller without a
+    vibrator, so SDL never rumbled them even with a motor in the case. Needs
+    patch_async_rumble first: the device's vibrator is driven from the rumble
+    thread, and a request repeating the same strength is sent at most every
+    half of its length. External controllers keep SDL's own behaviour."""
+    source = path.read_bytes().decode("utf-8")
+    marker = "// Halo: built-in controllers without a motor of their own"
+    if marker in source:
+        return
+    call = "                    mHapticHandler.rumble(device, request[0], request[1], (int) request[2]);\n"
+    anchor = "    static void hapticRumble(int device_id, float low_frequency_intensity, float high_frequency_intensity, int length) {\n"
+    register = ("                    mJoysticks.add(joystick);\n"
+                "                    SDLControllerManager.nativeAddJoystick(")
+    if source.count(call) != 1 or source.count(anchor) != 1 or source.count(register) != 1:
+        raise SystemExit("SDL rumble code changed; review the built-in rumble patch before staging.")
+    helper = (
+        "    " + marker + " rumble the\n"
+        "    // device's (handhelds list their controller without a vibrator).\n"
+        "    private static final java.util.HashMap<Integer, long[]> sDeviceRumbleLast = new java.util.HashMap<>();\n"
+        "\n"
+        "    static boolean deviceRumbleFallback(InputDevice device) {\n"
+        "        if (device == null) {\n"
+        "            return false;\n"
+        "        }\n"
+        "        if (Build.VERSION.SDK_INT < 29 /* Android 10 (Q) */) {\n"
+        "            return false;\n"
+        "        }\n"
+        "        if (device.isExternal() || device.isVirtual()) {\n"
+        "            return false;\n"
+        "        }\n"
+        "        if (Build.VERSION.SDK_INT >= 31 /* Android 12.0 (S) */) {\n"
+        "            if (device.getVibratorManager().getVibratorIds().length > 0) {\n"
+        "                return false;\n"
+        "            }\n"
+        "        }\n"
+        "        Vibrator vibrator = (Vibrator) SDL.getContext().getSystemService(Context.VIBRATOR_SERVICE);\n"
+        "        return vibrator != null && vibrator.hasVibrator();\n"
+        "    }\n"
+        "\n"
+        "    // On the rumble thread only.\n"
+        "    private static void rumbleDevice(int device_id, float low_frequency_intensity, float high_frequency_intensity, int length) {\n"
+        "        if (!deviceRumbleFallback(InputDevice.getDevice(device_id))) {\n"
+        "            mHapticHandler.rumble(device_id, low_frequency_intensity, high_frequency_intensity, length);\n"
+        "            return;\n"
+        "        }\n"
+        "        Vibrator vibrator = (Vibrator) SDL.getContext().getSystemService(Context.VIBRATOR_SERVICE);\n"
+        "        int value = Math.min(255, Math.round(((low_frequency_intensity * 0.6f) + (high_frequency_intensity * 0.4f)) * 255));\n"
+        "        long now = android.os.SystemClock.uptimeMillis();\n"
+        "        long[] last = sDeviceRumbleLast.get(device_id);\n"
+        "        if (value < 1) {\n"
+        "            if (last != null && last[0] != 0) {\n"
+        "                vibrator.cancel();\n"
+        "            }\n"
+        "            sDeviceRumbleLast.put(device_id, new long[] { 0, now });\n"
+        "            return;\n"
+        "        }\n"
+        "        if (last != null && last[0] == value && now - last[1] < length / 2) {\n"
+        "            return;\n"
+        "        }\n"
+        "        int amplitude = vibrator.hasAmplitudeControl() ? value : VibrationEffect.DEFAULT_AMPLITUDE;\n"
+        "        vibrator.vibrate(VibrationEffect.createOneShot(Math.max(length, 1), amplitude));\n"
+        "        sDeviceRumbleLast.put(device_id, new long[] { value, now });\n"
+        "    }\n"
+        "\n")
+    reg_patch = (
+        "                    // Halo: a built-in controller without a motor of its own rumbles the device's.\n"
+        "                    if (!can_rumble && SDLControllerManager.deviceRumbleFallback(joystickDevice)) {\n"
+        "                        can_rumble = true;\n"
+        "                        Log.i(\"SDLControllerManager\", \"Joystick \" + joystick.name + \" rumbles the device's vibrator\");\n"
+        "                    }\n")
+    source = source.replace(call, call.replace("mHapticHandler.rumble(", "rumbleDevice("), 1)
+    source = source.replace(anchor, helper + anchor, 1)
+    source = source.replace(register, reg_patch + register, 1)
+    path.write_bytes(source.encode("utf-8"))
+
+
 def main():
     files = ["assets/halo_guest.elf", "jniLibs/arm64-v8a/libmain.so",
              "jniLibs/arm64-v8a/libSDL3.so"]
@@ -134,6 +213,7 @@ def main():
     shutil.copytree(java, target)
     patch_automotive_surface(target / "org/libsdl/app/SDLSurface.java")
     patch_async_rumble(target / "org/libsdl/app/SDLControllerManager.java")
+    patch_builtin_rumble(target / "org/libsdl/app/SDLControllerManager.java")
     shutil.copy2(BUILD / "third_party/SDL3/LICENSE.txt", DEST / "SDL-LICENSE.txt")
     shutil.copy2(BUILD / "third_party/musl-1.2.5/COPYRIGHT", DEST / "MUSL-COPYRIGHT.txt")
     hashes = {str(p.relative_to(DEST)): hashlib.sha256(p.read_bytes()).hexdigest()
