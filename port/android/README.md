@@ -261,6 +261,16 @@ Q the flashlight, Esc the pause menu, F1 this menu (held: back), F12 frees
 or captures the mouse, the arrow keys are the D-pad. The keys cannot be
 changed yet.
 
+**Gyroscope** (Controls, Motion control): an arrow cell **Off / Always /
+Zoomed only**, kept as `gyro_mode` (0, 1, 2; before 1.1.9 the switch
+`gyro_aim`, on read as Always), **Invert gyro left/right** (`gyro_invert_yaw`)
+and **Invert gyro up/down** (`gyro_invert_pitch`), each for the gyroscope's
+own deltas only, and its sensitivity. `MotionAim.java` reads the sensor;
+`host/host_touch.c` lets its deltas through only in active gameplay, and,
+for Zoomed only, while the game publishes `HALO_ANDROID_TOUCH_ZOOMED`
+(`ui_widget.c`: the player's weapon zoomed in, `player_control_get_zoom_level`).
+Zooming in or out drops a pending delta, so the view never jumps.
+
 The update button asks GitHub for the releases of
 `Andiweli/HaloCE-Android-AAOS` (`AppUpdate.java`) and takes the one with the
 highest version (its tag `1.0.16`; drafts, pre-releases and the CI's

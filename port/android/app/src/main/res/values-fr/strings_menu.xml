@@ -27,10 +27,14 @@
     <string name="menu_texture_filter">Filtrage des textures</string>
     <string name="menu_texture_filter_help">Sols et murs plus nets vus en biais. Les valeurs élevées coûtent un peu plus sur les GPU modestes.</string>
     <string name="menu_motion">Contrôle par mouvement</string>
-    <string name="menu_gyro">Activer la vue gyroscopique</string>
+    <string name="menu_gyro">Vue gyroscopique</string>
+    <string name="menu_gyro_always">Toujours</string>
+    <string name="menu_gyro_zoom">Zoom uniquement</string>
     <string name="menu_gyro_none">gyroscope absent</string>
+    <string name="menu_gyro_invert_yaw">Inverser gauche/droite du gyroscope</string>
     <string name="menu_gyro_invert">Inverser haut/bas du gyroscope</string>
     <string name="menu_gyro_sensitivity">Sensibilité du gyro</string>
+    <string name="menu_gyro_help">Toujours : le gyroscope tourne la vue pendant toute la partie. Zoom uniquement : seulement quand l\'arme est en zoom (lunette), pour viser finement. Les inversions ne concernent que le gyroscope.</string>
     <string name="menu_sticks">Sticks</string>
     <string name="menu_left_stick">Sensibilité du stick gauche</string>
     <string name="menu_right_stick">Sensibilité du stick droit</string>

@@ -27,10 +27,14 @@
     <string name="menu_texture_filter">Texturfilterung</string>
     <string name="menu_texture_filter_help">Schärfere Böden und Wände unter flachem Winkel. Höhere Stufen kosten auf schwächeren GPUs etwas mehr.</string>
     <string name="menu_motion">Bewegungssteuerung</string>
-    <string name="menu_gyro">Gyroskop Sicht aktivieren</string>
+    <string name="menu_gyro">Gyroskop-Sicht</string>
+    <string name="menu_gyro_always">Immer</string>
+    <string name="menu_gyro_zoom">Nur beim Zoomen</string>
     <string name="menu_gyro_none">kein Gyroskop</string>
+    <string name="menu_gyro_invert_yaw">Gyro Links/Rechts invertieren</string>
     <string name="menu_gyro_invert">Gyro Rauf/Runter invertieren</string>
     <string name="menu_gyro_sensitivity">Gyro-Empfindlichkeit</string>
+    <string name="menu_gyro_help">Immer: Das Gyroskop bewegt die Sicht, solange du spielst. Nur beim Zoomen: nur, solange die Waffe hineingezoomt ist (Zielfernrohr), zum feinen Zielen. Die Umkehrungen gelten nur für das Gyroskop.</string>
     <string name="menu_sticks">Sticks</string>
     <string name="menu_left_stick">Linker Stick Empfindlichkeit</string>
     <string name="menu_right_stick">Rechter Stick Empfindlichkeit</string>

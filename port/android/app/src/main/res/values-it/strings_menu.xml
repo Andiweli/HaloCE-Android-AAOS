@@ -27,10 +27,14 @@
     <string name="menu_texture_filter">Filtro texture</string>
     <string name="menu_texture_filter_help">Pavimenti e pareti più nitidi visti di sbieco. I valori alti costano un po\' di più sulle GPU deboli.</string>
     <string name="menu_motion">Controllo di movimento</string>
-    <string name="menu_gyro">Attiva visuale con giroscopio</string>
+    <string name="menu_gyro">Visuale con giroscopio</string>
+    <string name="menu_gyro_always">Sempre</string>
+    <string name="menu_gyro_zoom">Solo con zoom</string>
     <string name="menu_gyro_none">giroscopio assente</string>
+    <string name="menu_gyro_invert_yaw">Inverti sinistra/destra del giroscopio</string>
     <string name="menu_gyro_invert">Inverti su/giù del giroscopio</string>
     <string name="menu_gyro_sensitivity">Sensibilità gyro</string>
+    <string name="menu_gyro_help">Sempre: il giroscopio muove la visuale per tutta la partita. Solo con zoom: solo mentre l\'arma è in zoom (mirino), per mirare con precisione. Le inversioni valgono solo per il giroscopio.</string>
     <string name="menu_sticks">Stick</string>
     <string name="menu_left_stick">Sensibilità stick sinistro</string>
     <string name="menu_right_stick">Sensibilità stick destro</string>

@@ -7131,12 +7131,17 @@ void process_ui_widgets(
 #ifdef HALO_ANDROID
     {
         int input_mode = (ui_widgets_active() || we_are_at_the_main_menu) ? 1 : 2;
-        /* Publish active gameplay for gyro look, with or without weapon zoom.
+        /* Publish active gameplay for gyro look, with or without weapon zoom,
+           and whether the weapon is zoomed in (the gyro's "zoomed only").
            Never infer it from a button press or inspect guest memory from JNI. */
         if (input_mode == 2 && game_in_progress() && !game_time_get_paused() &&
             !cinematic_in_progress() && local_player_get_player_index(0) != NONE &&
             player_control_get_unit_index(0) != NONE)
+        {
             input_mode |= HALO_ANDROID_TOUCH_AIMING;
+            if (player_control_get_zoom_level(0) != NONE)
+                input_mode |= HALO_ANDROID_TOUCH_ZOOMED;
+        }
         host_touch_mode(input_mode);
     }
 #endif

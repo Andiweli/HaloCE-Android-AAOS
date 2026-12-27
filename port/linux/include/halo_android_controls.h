@@ -2,6 +2,8 @@
 #define HALO_ANDROID_CONTROLS_H
 #define HALO_ANDROID_TOUCH_MODE_MASK 3
 #define HALO_ANDROID_TOUCH_AIMING 4
+/* with AIMING: the player's weapon is zoomed in (a scope), for the gyro's "zoomed only" */
+#define HALO_ANDROID_TOUCH_ZOOMED 8
 #define HALO_ANDROID_LEFT_STICK_LOOK 1u
 #define HALO_ANDROID_RIGHT_STICK_LOOK 2u
 void host_touch_read(unsigned int *buttons, float *x, float *y);

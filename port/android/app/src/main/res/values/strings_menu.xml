@@ -27,10 +27,14 @@
     <string name="menu_texture_filter">Texture filtering</string>
     <string name="menu_texture_filter_help">Sharper floors and walls seen at a slant. Higher values cost a little more on weaker GPUs.</string>
     <string name="menu_motion">Motion control</string>
-    <string name="menu_gyro">Enable gyroscope look</string>
+    <string name="menu_gyro">Gyroscope look</string>
+    <string name="menu_gyro_always">Always</string>
+    <string name="menu_gyro_zoom">Zoomed only</string>
     <string name="menu_gyro_none">no gyroscope</string>
+    <string name="menu_gyro_invert_yaw">Invert gyro left/right</string>
     <string name="menu_gyro_invert">Invert gyro up/down</string>
     <string name="menu_gyro_sensitivity">Gyro sensitivity</string>
+    <string name="menu_gyro_help">Always: the gyroscope turns the view whenever you play. Zoomed only: only while the weapon is zoomed in (a scope), for fine aiming. The inversions apply to the gyroscope alone.</string>
     <string name="menu_sticks">Sticks</string>
     <string name="menu_left_stick">Left stick sensitivity</string>
     <string name="menu_right_stick">Right stick sensitivity</string>

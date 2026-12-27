@@ -14,7 +14,7 @@ static unsigned int held;
 static unsigned long long until[20];
 static float move_x, move_y, look_x, look_y;
 static int mode;
-static int aiming, motion_enabled, settings_open;
+static int aiming, zoomed, motion_enabled, motion_zoom_only, settings_open;
 static float motion_yaw, motion_pitch;
 static Uint64 mode_updated, motion_updated;
 static uint32_t motion_consumed;
@@ -70,20 +70,25 @@ JNIEXPORT void JNICALL Java_com_halo_decomp_HaloPort_nativeVolumes(JNIEnv *e,jcl
 void host_touch_mode(int value) {
     int next_mode = value & HALO_ANDROID_TOUCH_MODE_MASK;
     int next_aiming = next_mode == 2 && (value & HALO_ANDROID_TOUCH_AIMING);
+    int next_zoomed = next_aiming && (value & HALO_ANDROID_TOUCH_ZOOMED);
     pthread_mutex_lock(&lock);
     if(mode!=next_mode) {reset();mode=next_mode;}
-    if(aiming!=next_aiming) motion_yaw=motion_pitch=0;
-    aiming=next_aiming; mode_updated=SDL_GetTicks();
+    if(aiming!=next_aiming || zoomed!=next_zoomed) motion_yaw=motion_pitch=0;
+    aiming=next_aiming; zoomed=next_zoomed; mode_updated=SDL_GetTicks();
     pthread_mutex_unlock(&lock);
 }
 /* Called with lock held. A loading/pause stall must never retain an old
-   gameplay status or sensor delta that would jump the view on the next frame. */
+   gameplay status or sensor delta that would jump the view on the next frame.
+   "Zoomed only" (the menu's gyro mode, issue 11) also needs the weapon zoomed in. */
 static int motion_allowed(void) {
-    return motion_enabled && mode==2 && aiming && !settings_open &&
+    return motion_enabled && mode==2 && aiming && (!motion_zoom_only || zoomed) && !settings_open &&
         !host_bink_active() && SDL_GetTicks()-mode_updated<=200;
 }
 JNIEXPORT void JNICALL Java_com_halo_decomp_MotionAim_nativeEnabled(JNIEnv *e,jclass c,jboolean enabled) {
     pthread_mutex_lock(&lock);motion_enabled=enabled;motion_yaw=motion_pitch=0;pthread_mutex_unlock(&lock);
+}
+JNIEXPORT void JNICALL Java_com_halo_decomp_MotionAim_nativeZoomOnly(JNIEnv *e,jclass c,jboolean zoom_only) {
+    pthread_mutex_lock(&lock);motion_zoom_only=zoom_only!=0;motion_yaw=motion_pitch=0;pthread_mutex_unlock(&lock);
 }
 JNIEXPORT jboolean JNICALL Java_com_halo_decomp_MotionAim_nativeAiming(JNIEnv *e,jclass c) {
     pthread_mutex_lock(&lock);int allowed=motion_allowed();pthread_mutex_unlock(&lock);
@@ -95,7 +100,7 @@ JNIEXPORT jlong JNICALL Java_com_halo_decomp_MotionAim_nativeState(JNIEnv *e,jcl
     pthread_mutex_lock(&lock);
     uint32_t state=(motion_enabled?1u:0u)|(mode==2?2u:0u)|(aiming?4u:0u)|
         (settings_open?8u:0u)|(host_bink_active()?16u:0u)|
-        (SDL_GetTicks()-mode_updated<=200?32u:0u);
+        (SDL_GetTicks()-mode_updated<=200?32u:0u)|(zoomed?64u:0u)|(motion_zoom_only?128u:0u);
     uint64_t result=((uint64_t)motion_consumed<<32)|state;
     pthread_mutex_unlock(&lock);return (jlong)result;
 }

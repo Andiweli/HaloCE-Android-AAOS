@@ -11,10 +11,11 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.widget.Toast;
 
-/** Optional device gyro; active gameplay enables additional camera movement. */
+/** Optional device gyro; active gameplay (or, "zoomed only", a zoomed-in weapon) enables additional camera movement. */
 final class MotionAim implements SensorEventListener {
     private static final String TAG="HaloGyro";
     private static native void nativeEnabled(boolean enabled);
+    private static native void nativeZoomOnly(boolean zoomOnly);
     private static native boolean nativeAiming();
     private static native void nativeDelta(float yaw,float pitch);
     private static native long nativeState();
@@ -25,7 +26,7 @@ final class MotionAim implements SensorEventListener {
     private Sensor gyro;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final MotionAimMath math=new MotionAimMath();
-    private boolean enabled,invertPitch,resumed,focused,overlay,registered,lastAllowed,failed;
+    private boolean enabled,zoomOnly,invertYaw,invertPitch,resumed,focused,overlay,registered,lastAllowed,failed;
     private int sensitivity=100,accuracy=-1,reports;
     private long events,sent,lastStateLog;
     private float peakRate;
@@ -39,11 +40,15 @@ final class MotionAim implements SensorEventListener {
         focused=activity.getWindow().getDecorView().hasWindowFocus();
     }
     boolean available(){return gyro!=null;}
-    void configure(boolean enabled,int sensitivity,boolean invertPitch) {
+    /** zoomOnly: the camera moves only while the weapon is zoomed in (host_touch.c decides, issue 11). */
+    void configure(boolean enabled,boolean zoomOnly,int sensitivity,boolean invertYaw,boolean invertPitch) {
         enabled=enabled && available();
         sensitivity=Math.max(25,Math.min(200,sensitivity));
-        if(this.enabled==enabled && this.sensitivity==sensitivity && this.invertPitch==invertPitch)return;
-        this.enabled=enabled;this.sensitivity=sensitivity;this.invertPitch=invertPitch;
+        if(this.enabled==enabled && this.zoomOnly==zoomOnly && this.sensitivity==sensitivity &&
+                this.invertYaw==invertYaw && this.invertPitch==invertPitch)return;
+        if(this.zoomOnly!=zoomOnly)nativeZoomOnly(zoomOnly);
+        this.enabled=enabled;this.zoomOnly=zoomOnly;this.sensitivity=sensitivity;
+        this.invertYaw=invertYaw;this.invertPitch=invertPitch;
         math.reset();refresh();
     }
     void resume(){resumed=true;refresh();}
@@ -83,7 +88,7 @@ final class MotionAim implements SensorEventListener {
                 events=sent=0;peakRate=0;accuracy=-1;
                 Log.i(TAG,"registered type="+gyro.getType()+" name="+gyro.getName()+
                     " vendor="+gyro.getVendor()+" minDelayUs="+gyro.getMinDelay()+
-                    " sensitivity="+sensitivity);
+                    " sensitivity="+sensitivity+" zoomOnly="+zoomOnly);
                 scheduleReports();
             } else Log.i(TAG,"listener stopped; resumed="+resumed+" focused="+focused+" overlay="+overlay);
         }
@@ -135,8 +140,8 @@ final class MotionAim implements SensorEventListener {
         // all finite rate samples; math still rejects invalid values/time gaps.
         int rotation=activity.getWindowManager().getDefaultDisplay().getRotation();
         if(math.sample(event.timestamp,rotation,x,y,z,sensitivity/100f)) {
-            // Invert only the vertical gyro delta; other look inputs are unchanged.
-            nativeDelta(math.yaw,invertPitch?-math.pitch:math.pitch);sent++;
+            // Invert only the gyro's own deltas, each axis on its own; other look inputs are unchanged.
+            nativeDelta(invertYaw?-math.yaw:math.yaw,invertPitch?-math.pitch:math.pitch);sent++;
         }
     }
     @Override public void onAccuracyChanged(Sensor sensor,int accuracy) {

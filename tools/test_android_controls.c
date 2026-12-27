@@ -107,13 +107,40 @@ int main(void) {
     host_motion_look(&x,&y);assert(x==.2f&&y==-.2f);
     Java_com_halo_decomp_MotionAim_nativeDelta(NULL,NULL,.01f,.02f);RESET();
     host_motion_look(&x,&y);assert(!x&&!y);
+    /* Zoomed only (issue 11): the camera moves only while the weapon is zoomed in. */
+    host_touch_mode(2|HALO_ANDROID_TOUCH_AIMING);
+    Java_com_halo_decomp_MotionAim_nativeDelta(NULL,NULL,.01f,.02f);
+    Java_com_halo_decomp_MotionAim_nativeZoomOnly(NULL,NULL,JNI_TRUE);
+    host_motion_look(&x,&y);assert(!x&&!y); /* The switch drops a delta taken before it. */
+    assert(!Java_com_halo_decomp_MotionAim_nativeAiming(NULL,NULL));
+    assert((Java_com_halo_decomp_MotionAim_nativeState(NULL,NULL)&192)==128);
+    Java_com_halo_decomp_MotionAim_nativeDelta(NULL,NULL,.01f,.02f);
+    host_motion_look(&x,&y);assert(!x&&!y);
+    host_touch_mode(2|HALO_ANDROID_TOUCH_ZOOMED); /* zoomed without gameplay never counts */
+    assert(!Java_com_halo_decomp_MotionAim_nativeAiming(NULL,NULL));
+    host_touch_mode(2|HALO_ANDROID_TOUCH_AIMING|HALO_ANDROID_TOUCH_ZOOMED);
+    assert(Java_com_halo_decomp_MotionAim_nativeAiming(NULL,NULL));
+    assert((Java_com_halo_decomp_MotionAim_nativeState(NULL,NULL)&192)==192);
+    Java_com_halo_decomp_MotionAim_nativeDelta(NULL,NULL,.01f,.02f);
+    host_motion_look(&x,&y);assert(x==.01f&&y==.02f);
+    Java_com_halo_decomp_MotionAim_nativeDelta(NULL,NULL,.01f,.02f);
+    host_touch_mode(2|HALO_ANDROID_TOUCH_AIMING); /* zooming out drops the pending delta */
+    assert(!Java_com_halo_decomp_MotionAim_nativeAiming(NULL,NULL));
+    host_motion_look(&x,&y);assert(!x&&!y);
+    host_touch_mode(2|HALO_ANDROID_TOUCH_AIMING|HALO_ANDROID_TOUCH_ZOOMED);
+    Java_com_halo_decomp_MotionAim_nativeDelta(NULL,NULL,.01f,.02f);
+    host_touch_mode(2|HALO_ANDROID_TOUCH_AIMING|HALO_ANDROID_TOUCH_ZOOMED); /* still zoomed: kept */
+    host_motion_look(&x,&y);assert(x==.01f&&y==.02f);
+    Java_com_halo_decomp_MotionAim_nativeZoomOnly(NULL,NULL,JNI_FALSE);
+    host_touch_mode(2|HALO_ANDROID_TOUCH_AIMING);
+    assert(Java_com_halo_decomp_MotionAim_nativeAiming(NULL,NULL)); /* Always again: unzoomed gameplay */
     Java_com_halo_decomp_MotionAim_nativeEnabled(NULL,NULL,JNI_FALSE);
     assert(!Java_com_halo_decomp_MotionAim_nativeAiming(NULL,NULL));
     host_touch_mode(1);
     Java_com_halo_decomp_MotionAim_nativeEnabled(NULL,NULL,JNI_TRUE);
     assert(!Java_com_halo_decomp_MotionAim_nativeAiming(NULL,NULL));
     puts("Android bridge: tap/hold/release, mode/lifecycle reset, move/look and audio checks passed.");
-    puts("Gyro bridge: general gameplay, additive look, held buttons, stale samples, movies, overlay, reset and invalid data passed.");
+    puts("Gyro bridge: general gameplay, zoomed only, additive look, held buttons, stale samples, movies, overlay, reset and invalid data passed.");
     puts("Stick bridge: independent defaults, 50-150% range, clamping and input-reset persistence passed.");
     puts("Stick roles: right/left/both/none, overlay updates, reset persistence and invalid mask bits passed.");
     return 0;

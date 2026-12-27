@@ -62,8 +62,8 @@ public class HaloActivity extends SDLActivity {
         if (haloPort != null) haloPort.touchControls(setting);
     }
     boolean motionAvailable() { return motionAim != null && motionAim.available(); }
-    void motionSettings(boolean enabled, int sensitivity, boolean invertPitch) {
-        if (motionAim != null) motionAim.configure(enabled, sensitivity, invertPitch);
+    void motionSettings(boolean enabled, boolean zoomOnly, int sensitivity, boolean invertYaw, boolean invertPitch) {
+        if (motionAim != null) motionAim.configure(enabled, zoomOnly, sensitivity, invertYaw, invertPitch);
     }
     private void cancelSelect() {
         settingsHandler.removeCallbacks(holdBack);

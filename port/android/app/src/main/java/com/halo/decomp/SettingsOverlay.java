@@ -99,6 +99,10 @@ final class SettingsOverlay {
     static final int DOF_OFF=0, DOF_DYNAMIC=1, DOF_STATIC=2;
     /** A stored mode that is one of the three, else off; before 1.1.5 only "depth_of_field" (on: Dynamic) was kept. */
     static int dofMode(int stored) { return stored==DOF_DYNAMIC || stored==DOF_STATIC ? stored : DOF_OFF; }
+    /** The gyroscope look (issue 11, 27.12.2026): off, always while playing, or only while the weapon is zoomed in. */
+    static final int GYRO_OFF=0, GYRO_ALWAYS=1, GYRO_ZOOM=2;
+    /** A stored mode that is one of the three, else off; before 1.1.9 only "gyro_aim" (on: Always) was kept. */
+    static int gyroMode(int stored) { return stored==GYRO_ALWAYS || stored==GYRO_ZOOM ? stored : GYRO_OFF; }
     /** A stored strength within the range and on a step, else the default. */
     static int dofStrength(int stored) {
         if(stored<DOF_MIN || stored>DOF_MAX || stored%DOF_STEP!=0) return DOF_DEFAULT;
@@ -194,7 +198,8 @@ final class SettingsOverlay {
     private final ViewGroup parent;
     private final SharedPreferences prefs;
     private final int[] values=new int[KEYS.length];
-    private boolean gyroEnabled, gyroInvertPitch;
+    private int gyroMode;
+    private boolean gyroInvertYaw, gyroInvertPitch;
     // 60 FPS with interpolation; off, the original 30 (sdl_platform.c)
     private boolean sixtyFps;
     private int textureFilter, cheatBits, msaaSamples, resolutionLines, upscalerChoice;
@@ -226,7 +231,9 @@ final class SettingsOverlay {
         prefs=activity.getSharedPreferences("halo_android_controls",0);
         for(int i=0;i<values.length;i++)
             values[i]=Math.max(MIN[i],Math.min(MAX[i],prefs.getInt(KEYS[i],100)));
-        gyroEnabled=prefs.getBoolean("gyro_aim",false) && activity.motionAvailable();
+        gyroMode=!activity.motionAvailable()?GYRO_OFF:prefs.contains("gyro_mode")?gyroMode(prefs.getInt("gyro_mode",GYRO_OFF))
+            :prefs.getBoolean("gyro_aim",false)?GYRO_ALWAYS:GYRO_OFF;
+        gyroInvertYaw=prefs.getBoolean("gyro_invert_yaw",false);
         gyroInvertPitch=prefs.getBoolean("gyro_invert_pitch",false);
         sixtyFps=prefs.getBoolean("sixty_fps",false);
         textureFilter=filter(prefs.getInt("texture_filter",DEFAULT_FILTER));
@@ -386,9 +393,13 @@ final class SettingsOverlay {
     /** A choice of more than two values as an arrow cell (ArrowSelector), lit while it is not off (step 0). */
     private ArrowSelector selector(MenuLayout.Buttons parent,int name,String[] labels,int[] choices,int selected,
                                    Changed<Integer> changed){
+        return selector(parent,s(name),labels,choices,selected,changed);
+    }
+    private ArrowSelector selector(MenuLayout.Buttons parent,String name,String[] labels,int[] choices,int selected,
+                                   Changed<Integer> changed){
         int index=0;
         for(int i=0;i<choices.length;i++)if(choices[i]==selected)index=i;
-        ArrowSelector a=new ArrowSelector(activity,s(name),labels,index);
+        ArrowSelector a=new ArrowSelector(activity,name,labels,index);
         style(a);a.finishLook();a.setOffIndex(0);
         a.setListener(step->changed.accept(choices[step]));
         parent.addButton(a);
@@ -426,7 +437,7 @@ final class SettingsOverlay {
         sliders[index].setEnabled(enabled);sliders[index].setFocusable(enabled);
     }
     private boolean sliderEnabled(int index){
-        if(index==GYRO)return gyroEnabled;
+        if(index==GYRO)return gyroMode!=GYRO_OFF;
         if(index==LEFT_STICK)return (stickLookMask&LEFT_LOOK)!=0;
         if(index==RIGHT_STICK)return (stickLookMask&RIGHT_LOOK)!=0;
         return true;
@@ -700,19 +711,28 @@ final class SettingsOverlay {
         heading(R.string.menu_motion);
         boolean available=activity.motionAvailable();
         LinearLayout gyroGroup=labelled(R.string.menu_side_gyro);
-        MenuLayout.Buttons gyro=pair(gyroGroup);
-        Button[] invert=new Button[1];
-        Button enable=toggle(gyro,s(R.string.menu_gyro)+(available?"":" ("+s(R.string.menu_gyro_none)+")"),gyroEnabled,on->{
-            gyroEnabled=on && activity.motionAvailable();apply();prefs.edit().putBoolean("gyro_aim",gyroEnabled).apply();
-            invert[0].setEnabled(gyroEnabled);enableSlider(GYRO,gyroEnabled);
+        // Off, Always or Zoomed only, and each axis inverted on its own (issue 11, 27.12.2026); before, a switch
+        Button[] invert=new Button[2];
+        ArrowSelector mode=selector(single(gyroGroup),s(R.string.menu_gyro)+(available?"":" ("+s(R.string.menu_gyro_none)+")"),
+            new String[]{s(R.string.menu_off),s(R.string.menu_gyro_always),s(R.string.menu_gyro_zoom)},
+            new int[]{GYRO_OFF,GYRO_ALWAYS,GYRO_ZOOM},gyroMode,chosen->{
+            gyroMode=activity.motionAvailable()?chosen:GYRO_OFF;apply();prefs.edit().putInt("gyro_mode",gyroMode).apply();
+            boolean on=gyroMode!=GYRO_OFF;
+            for(Button b:invert)b.setEnabled(on);
+            enableSlider(GYRO,on);
         });
-        enable.setEnabled(available);
-        invert[0]=toggle(gyro,s(R.string.menu_gyro_invert),gyroInvertPitch,on->{
+        mode.setEnabled(available);mode.setFocusable(available);
+        MenuLayout.Buttons axes=pair(gyroGroup);
+        invert[0]=toggle(axes,s(R.string.menu_gyro_invert_yaw),gyroInvertYaw,on->{
+            gyroInvertYaw=on;apply();prefs.edit().putBoolean("gyro_invert_yaw",on).apply();
+        });
+        invert[1]=toggle(axes,s(R.string.menu_gyro_invert),gyroInvertPitch,on->{
             gyroInvertPitch=on;apply();prefs.edit().putBoolean("gyro_invert_pitch",on).apply();
         });
-        invert[0].setEnabled(gyroEnabled);
+        for(Button b:invert)b.setEnabled(gyroMode!=GYRO_OFF);
         // the sensitivity across both columns (wish of the project owner, 22.11.2026)
         percentCell(single(gyroGroup),R.string.menu_gyro_sensitivity,GYRO);
+        help(R.string.menu_gyro_help);
         heading(R.string.menu_sticks);
         MenuLayout.Buttons look=pair(labelled(R.string.menu_side_look));
         percentCell(look,R.string.menu_left_stick,LEFT_STICK);
@@ -816,7 +836,7 @@ final class SettingsOverlay {
     }
     private void apply(){
         HaloPort.nativeVolumes(values[MASTER],values[EFFECTS],values[MUSIC]);nativeDisplay(values[BRIGHTNESS],values[GAMMA]);
-        activity.motionSettings(gyroEnabled,values[GYRO],gyroInvertPitch);
+        activity.motionSettings(gyroMode!=GYRO_OFF,gyroMode==GYRO_ZOOM,values[GYRO],gyroInvertYaw,gyroInvertPitch);
         nativeSticks(values[LEFT_STICK],values[RIGHT_STICK]);
         nativeFrameRate(sixtyFps);
         nativeMouseLook(mouseSensitivity,mouseInvert);

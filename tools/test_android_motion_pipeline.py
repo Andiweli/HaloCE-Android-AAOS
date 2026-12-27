@@ -117,7 +117,7 @@ class MotionAimPipelineTest {
     }
     private static float magnitude(float[] look){return Math.abs(look[0])+Math.abs(look[1]);}
     private static MotionAim start(HaloActivity activity){
-        MotionAim motion=new MotionAim(activity);motion.configure(true,100,false);motion.resume();mode(2);
+        MotionAim motion=new MotionAim(activity);motion.configure(true,false,100,false,false);motion.resume();mode(2);
         return motion;
     }
     private static void sample(MotionAim motion,Sensor sensor,int accuracy,long step,float... values){
@@ -130,8 +130,8 @@ class MotionAimPipelineTest {
         return total;
     }
     private static float[] measure(HaloActivity activity,MotionAim motion,int rotation,int sensitivity,
-            boolean inverted){
-        motion.focus(false);motion.configure(true,sensitivity,inverted);
+            boolean invertYaw,boolean invertPitch){
+        motion.focus(false);motion.configure(true,false,sensitivity,invertYaw,invertPitch);
         activity.windows.display.rotation=rotation;motion.focus(true);mode(2);
         float[] total=new float[2];Sensor sensor=activity.manager.active;
         for(int i=0;i<30;i++){
@@ -144,25 +144,31 @@ class MotionAimPipelineTest {
     private static void inversion(HaloActivity activity,MotionAim motion){
         float[][] unit=new float[4][];
         for(int rotation=0;rotation<4;rotation++){
-            unit[rotation]=measure(activity,motion,rotation,100,false);
+            unit[rotation]=measure(activity,motion,rotation,100,false,false);
             for(int sensitivity:new int[]{25,100,200}){
-                float[] normal=measure(activity,motion,rotation,sensitivity,false);
-                float[] inverted=measure(activity,motion,rotation,sensitivity,true);
+                float[] normal=measure(activity,motion,rotation,sensitivity,false,false);
+                float[] inverted=measure(activity,motion,rotation,sensitivity,false,true);
+                float[] mirrored=measure(activity,motion,rotation,sensitivity,true,false);
+                float[] both=measure(activity,motion,rotation,sensitivity,true,true);
                 check(Math.abs(normal[0])>.02f && Math.abs(normal[1])>.02f,
                     "both display axes produce meaningful movement");
                 close(inverted[0],normal[0],"pitch inversion preserves yaw, rotation "+rotation);
                 close(inverted[1],-normal[1],"pitch sign reversed, rotation "+rotation);
+                close(mirrored[0],-normal[0],"yaw sign reversed, rotation "+rotation);
+                close(mirrored[1],normal[1],"yaw inversion preserves pitch, rotation "+rotation);
+                close(both[0],-normal[0],"both inverted: yaw, rotation "+rotation);
+                close(both[1],-normal[1],"both inverted: pitch, rotation "+rotation);
                 close(normal[0],unit[rotation][0]*sensitivity/100f,"yaw sensitivity preserved");
                 close(normal[1],unit[rotation][1]*sensitivity/100f,"pitch sensitivity preserved");
             }
-            float[] restored=measure(activity,motion,rotation,100,false);
+            float[] restored=measure(activity,motion,rotation,100,false,false);
             close(restored[0],unit[rotation][0],"false restores yaw");
             close(restored[1],unit[rotation][1],"false restores pitch");
         }
         // Refresh must discard a queued old-direction delta and restart integration.
-        measure(activity,motion,0,100,false);Sensor sensor=activity.manager.active;
+        measure(activity,motion,0,100,false,false);Sensor sensor=activity.manager.active;
         sample(motion,sensor,0,16_000_000L,.4f,.6f,.1f);
-        motion.configure(true,100,true);
+        motion.configure(true,false,100,false,true);
         check(magnitude(look())==0,"invert change clears queued native movement");
         check(activity.manager.active==sensor,"invert change retains registered sensor");
         sample(motion,sensor,0,16_000_000L,.4f,.6f,.1f);
@@ -170,18 +176,18 @@ class MotionAimPipelineTest {
         sample(motion,sensor,0,16_000_000L,.4f,.6f,.1f);
         float[] inverted=look();check(inverted[0]>0 && inverted[1]<0,"new samples use inverted pitch");
         sample(motion,sensor,0,16_000_000L,.4f,.6f,.1f);
-        motion.configure(true,100,true);
+        motion.configure(true,false,100,false,true);
         check(magnitude(look())>0,"unchanged settings do not discard current movement");
         sample(motion,sensor,0,16_000_000L,.4f,.6f,.1f);
-        motion.configure(true,200,true);
+        motion.configure(true,false,200,false,true);
         check(magnitude(look())==0,"sensitivity change clears old queued movement");
         sample(motion,sensor,0,16_000_000L,.4f,.6f,.1f);look();
         sample(motion,sensor,0,16_000_000L,.4f,.6f,.1f);
-        motion.configure(false,200,true);
+        motion.configure(false,false,200,false,true);
         check(magnitude(look())==0 && activity.manager.active==null,"disable clears movement and unregisters");
-        motion.configure(false,200,false);
+        motion.configure(false,false,200,false,false);
         check(run(motion,sensor,0,16_000_000L,.4f,.6f,.1f)==0,"inversion changes cannot enable disabled gyro");
-        motion.configure(true,100,true);sensor=activity.manager.active;
+        motion.configure(true,false,100,false,true);sensor=activity.manager.active;
         check(run(motion,sensor,0,16_000_000L,.4f,.6f,.1f)>.15f,"inverted gyro can be enabled again");
         sample(motion,sensor,0,16_000_000L,.4f,.6f,.1f);
         motion.overlay(true);check(magnitude(look())==0,"overlay clears inverted pending movement");
@@ -201,13 +207,23 @@ class MotionAimPipelineTest {
         check(run(motion,sensor,0,10_000_000L,.4f,.6f,0)> .15f,
             "accuracy zero must still produce camera movement through JNI");
         check((state()&0xffffffffL)==0x27L && (state()>>>32)>0,"native flags and consumed counter");
-        inversion(activity,motion);motion.configure(true,100,false);sensor=activity.manager.active;
+        inversion(activity,motion);motion.configure(true,false,100,false,false);sensor=activity.manager.active;
         motion.overlay(true);check(activity.manager.active==null,"overlay unregisters sensor");
         check(run(motion,sensor,3,10_000_000L,.4f,.6f,0)==0,"overlay blocks queued samples");
         motion.overlay(false);sensor=activity.manager.active;
         check(run(motion,sensor,3,100_000_000L,.4f,.6f,0)>1,"10 Hz sensor moves camera");
         mode(1);check(run(motion,sensor,3,10_000_000L,.4f,.6f,0)==0,"menu blocks camera");
         mode(2);check(run(motion,sensor,3,10_000_000L,.4f,.6f,0)>.15f,"gameplay resumes without zoom");
+        // Zoomed only (issue 11): mode 3 is gameplay with the weapon zoomed in.
+        motion.configure(true,true,100,false,false);sensor=activity.manager.active;
+        check(sensor!=null && (state()&128)!=0,"zoomed only reaches the host, sensor kept");
+        check(run(motion,sensor,3,10_000_000L,.4f,.6f,0)==0,"zoomed only: no camera movement unzoomed");
+        mode(3);check(run(motion,sensor,3,10_000_000L,.4f,.6f,0)>.15f,"zoomed only: the camera moves zoomed in");
+        sample(motion,sensor,3,10_000_000L,.4f,.6f,0);
+        mode(2);check(magnitude(look())==0,"zooming out drops the pending delta");
+        check(run(motion,sensor,3,10_000_000L,.4f,.6f,0)==0,"zoomed only: zooming out stops the camera");
+        mode(3);motion.configure(true,false,100,false,false);check((state()&128)==0,"Always again");
+        mode(2);check(run(motion,sensor,3,10_000_000L,.4f,.6f,0)>.15f,"Always: unzoomed gameplay moves the camera");
         sample(motion,sensor,3,10_000_000L,.4f,.6f,0);
         motion.focus(false);check(magnitude(look())==0,"focus loss clears pending delta");
         check(activity.manager.active==null,"focus loss unregisters sensor");
@@ -216,7 +232,7 @@ class MotionAimPipelineTest {
         motion.suspend();check(activity.manager.active==null,"background unregisters sensor");
         motion.resume();sensor=activity.manager.active;
         check(run(motion,sensor,0,10_000_000L,.4f,.6f,0)>.15f,"resume accepts accuracy zero");
-        motion.configure(false,100,false);
+        motion.configure(false,false,100,false,false);
         check(run(motion,sensor,3,10_000_000L,.4f,.6f,0)==0,"disabled toggle blocks samples");
 
         HaloActivity fallback=new HaloActivity();fallback.manager.calibratedAccepted=false;
@@ -231,7 +247,7 @@ class MotionAimPipelineTest {
         HaloActivity failure=new HaloActivity();failure.manager.calibratedAccepted=false;
         failure.manager.uncalibratedAccepted=false;start(failure);
         check(android.widget.Toast.shown==1 && (state()&1)==0,"registration failure reported, native gyro disabled");
-        System.out.println("Production gyro pipeline: pitch inversion across four rotations and 25/100/200% sensitivity, unchanged yaw, reset/pending safety, accuracy zero, 10 Hz, JNI consumption, lifecycle, gameplay, invalid data, bias and fallback passed.");
+        System.out.println("Production gyro pipeline: zoomed only, yaw and pitch inversion across four rotations and 25/100/200% sensitivity, unchanged yaw, reset/pending safety, accuracy zero, 10 Hz, JNI consumption, lifecycle, gameplay, invalid data, bias and fallback passed.");
     }
 }
 '''
@@ -256,7 +272,8 @@ float mouse_sensitivity(void){return 1;}
 '''.replace("HOST_TOUCH", str(root / "port/android/host/host_touch.c"))
 native += merger + r'''
 JNIEXPORT void JNICALL Java_com_halo_decomp_MotionAimPipelineTest_mode(JNIEnv *env,jclass cls,jint mode){
-    (void)env;(void)cls;host_touch_mode(mode==2?2|HALO_ANDROID_TOUCH_AIMING:mode);
+    (void)env;(void)cls;host_touch_mode(mode==2?2|HALO_ANDROID_TOUCH_AIMING:
+        mode==3?2|HALO_ANDROID_TOUCH_AIMING|HALO_ANDROID_TOUCH_ZOOMED:mode);
 }
 JNIEXPORT jfloatArray JNICALL Java_com_halo_decomp_MotionAimPipelineTest_look(JNIEnv *env,jclass cls){
     (void)cls;float result[2];halo_linux_mouse_look(0,&result[0],&result[1]);

@@ -226,8 +226,16 @@ assert 'nativeResolution(resolutionLines);' in overlay and 'nativeUpscaler(upsca
 for key in ('"resolution"', '"upscaler"'):
     assert overlay.count(key) >= 2, key + ' read and kept'
 for key in ('"texture_filter"', '"cheats"', '"campaign_unlocked"', '"msaa"', '"depth_of_field_mode"', '"depth_of_field_strength"', '"fxaa"',
-            '"fps_display"', '"sixty_fps"', '"gyro_aim"', '"gyro_invert_pitch"', '"mouse_sensitivity"', '"mouse_invert"'):
+            '"fps_display"', '"sixty_fps"', '"gyro_mode"', '"gyro_invert_yaw"', '"gyro_invert_pitch"', '"mouse_sensitivity"',
+            '"mouse_invert"'):
     assert overlay.count(key) >= 2, key + ' read and kept'
+# the gyroscope Off / Always / Zoomed only and each axis inverted (issue 11, 27.12.2026); before, "gyro_aim" on was Always
+assert 'prefs.getBoolean("gyro_aim",false)?GYRO_ALWAYS:GYRO_OFF' in overlay, 'the old switch carried over'
+gyro_page = method('private void controls(')
+assert 'new int[]{GYRO_OFF,GYRO_ALWAYS,GYRO_ZOOM},gyroMode,chosen->' in gyro_page, 'an arrow cell, as the depth of field'
+assert 'R.string.menu_gyro_invert_yaw' in gyro_page and 'R.string.menu_gyro_invert)' in gyro_page
+assert 'activity.motionSettings(gyroMode!=GYRO_OFF,gyroMode==GYRO_ZOOM,values[GYRO],gyroInvertYaw,gyroInvertPitch)' in method('private void apply(')
+assert (de['menu_gyro_always'], de['menu_gyro_zoom']) == ('Immer', 'Nur beim Zoomen')
 controls_page = method('private void controls(')
 assert 'R.string.menu_keyboard_mouse' in controls_page and 'R.string.menu_mouse_sensitivity' in controls_page
 assert 'R.string.menu_mouse_invert' in controls_page and 'keyOverview(' in controls_page
